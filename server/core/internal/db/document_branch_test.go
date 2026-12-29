@@ -15,9 +15,11 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -100,6 +102,8 @@ func prepDocumentBranches(t *testing.T, db *DB, count int, fn func(int, *documen
 
 func Test_agent_InsertDocumentBranch(t *testing.T) {
 	type tcase struct {
+		Actor    document.Actor
+		Source   document.Document
 		Document document.Document
 		Err      error
 	}
@@ -111,6 +115,8 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 			doc.BranchID = xid.New()
 
 			return tcase{
+				Actor:    document.SystemActor(),
+				Source:   *branch,
 				Document: doc,
 				Err: errutil.New(
 					http.StatusConflict,
@@ -119,14 +125,31 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 				),
 			}
 		},
-		"Successful insert": func(t *testing.T, db *DB) tcase {
-			doc := prepDocuments(t, db, 1, nil)[0]
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			source := prepDocuments(t, db, 1, nil)[0]
+			doc := *source
 			doc.BranchID = xid.New()
 			doc.BranchName = "feature-x"
 			doc.Default = false
 
 			return tcase{
-				Document: *doc,
+				Actor:    document.UserActor("unknown"),
+				Source:   *source,
+				Document: doc,
+				Err:      assert.AnError,
+			}
+		},
+		"Successful insert": func(t *testing.T, db *DB) tcase {
+			source := prepDocuments(t, db, 1, nil)[0]
+			doc := *source
+			doc.BranchID = xid.New()
+			doc.BranchName = "feature-x"
+			doc.Default = false
+
+			return tcase{
+				Actor:    document.UserActor(prepUsers(t, db, 1)[0]),
+				Source:   *source,
+				Document: doc,
 			}
 		},
 	}
@@ -138,16 +161,27 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertDocumentBranch(t.Context(), c.Document)
+			err := db.InsertDocumentBranch(t.Context(), c.Actor, c.Source, c.Document)
 			testutil.RequireEqualError(t, c.Err, err)
 
+			res, ferr := db.FetchDocumentByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
+
 			if err != nil {
+				testutil.AssertEqualError(t, sql.ErrNoRows, ferr)
+				assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID)
+
 				return
 			}
 
-			res, err := db.FetchDocumentByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
-			require.NoError(t, err)
+			require.NoError(t, ferr)
 			testutil.AssertFilterEqual(t, &c.Document, res)
+			assertRecorded(
+				t,
+				db,
+				c.Document.OrganizationID,
+				c.Document.ID,
+				activity.NewBranchForked(c.Actor, c.Source, c.Document),
+			)
 		})
 	}
 }
@@ -330,13 +364,231 @@ func Test_agent_FetchDocumentBranchesByOrganizationID(t *testing.T) {
 	}
 }
 
-func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
+// prepSave returns the two halves of a content save of the comment's branch.
+// The first stores the content and the second notes which edit deleted the
+// commented text.
+func prepSave(t *testing.T, db *DB, doc document.Document, c comment.Comment) (func(*testing.T, *sqlx.Tx), func(*testing.T, *sqlx.Tx)) {
+	t.Helper()
+
+	content := func(t *testing.T, tx *sqlx.Tx) {
+		t.Helper()
+
+		a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+		require.NoError(t, a.UpdateDocument(t.Context(), doc))
+	}
+
+	lostEdit := func(t *testing.T, tx *sqlx.Tx) {
+		t.Helper()
+
+		a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+		require.NoError(t, a.UpdateDocumentCommentsLostEdit(
+			t.Context(),
+			[]string{c.ID.String()},
+			c.BranchID,
+			c.OrganizationID,
+			null.ValueFrom(comment.LostEdit{At: timeutil.Now()}),
+		))
+	}
+
+	return content, lostEdit
+}
+
+func Test_agent_MergeDocumentBranch(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
-		BranchID         xid.ID
-		OrganizationID   string
+		Actor            document.Actor
+		// Hold and Rest are the halves of a save the merge waits for.
+		Hold func(*testing.T, *sqlx.Tx)
+		Rest func(*testing.T, *sqlx.Tx)
+		Err  error
+	}
+
+	cc := map[string]func(t *testing.T, db *DB, target document.Document, c comment.Comment) tcase{
+		"Cancelled context": func(*testing.T, *DB, document.Document, comment.Comment) tcase {
+			return tcase{
+				CancelledContext: true,
+				Actor:            document.SystemActor(),
+				Err:              assert.AnError,
+			}
+		},
+		"Entry that cannot be stored": func(*testing.T, *DB, document.Document, comment.Comment) tcase {
+			return tcase{
+				Actor: document.UserActor("unknown"),
+				Err:   assert.AnError,
+			}
+		},
+		"Merge while the target is being saved": func(t *testing.T, db *DB, target document.Document, c comment.Comment) tcase {
+			hold, rest := prepSave(t, db, target, c)
+
+			return tcase{
+				Actor: document.SystemActor(),
+				Hold:  hold,
+				Rest:  rest,
+			}
+		},
+		"Merge while a hook of the target is being saved": func(_ *testing.T, db *DB, target document.Document, _ comment.Comment) tcase {
+			return tcase{
+				Actor: document.SystemActor(),
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					t.Helper()
+
+					a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+					hooks, err := a.FetchDocumentHooksByBranchID(t.Context(), target.BranchID, target.OrganizationID)
+					require.NoError(t, err)
+					require.Len(t, hooks, 1)
+					require.NoError(t, a.UpdateDocumentHook(t.Context(), document.SystemActor(), hooks[0], hooks[0], nil))
+				},
+				Rest: func(t *testing.T, tx *sqlx.Tx) {
+					t.Helper()
+
+					a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+					_, err := a.RecordDocumentBranchHistoryEntry(t.Context(), target.BranchID, target.OrganizationID, null.String{}, false)
+					require.NoError(t, err)
+				},
+			}
+		},
+		"Successful merge": func(t *testing.T, db *DB, _ document.Document, _ comment.Comment) tcase {
+			return tcase{
+				Actor: document.UserActor(prepUsers(t, db, 1)[0]),
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+
+			tags, from, to := prepBranchPair(t, db,
+				func(tags []tag.Tag) []xid.ID { return []xid.ID{tags[1].ID} },
+				func(tags []tag.Tag) []xid.ID { return []xid.ID{tags[0].ID} },
+			)
+
+			onBranch := func(doc *document.Document) func(int, *hook.Hook) {
+				return func(_ int, hk *hook.Hook) {
+					hk.DocumentID = null.ValueFrom(doc.ID)
+					hk.OrganizationID = null.StringFrom(doc.OrganizationID)
+					hk.BranchID = null.ValueFrom(doc.BranchID)
+				}
+			}
+
+			// one hook is added and one is removed.
+			added := prepDocumentHooks(t, db, 1, func(i int, hk *hook.Hook) {
+				onBranch(from)(i, hk)
+				hk.BlockID = null.String{}
+			})[0]
+			removed := prepDocumentHooks(t, db, 1, onBranch(to))[0]
+
+			reviewers := prepBranchReviewers(t, db, 2, func(i int, r *document.BranchReviewer) {
+				r.BranchID = from.BranchID
+				r.OrganizationID = from.OrganizationID
+				r.CurrentlyApproved = i == 0
+			})
+
+			cm := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+				c.DocumentID = to.ID
+				c.OrganizationID = to.OrganizationID
+				c.BranchID = to.BranchID
+			})[0]
+
+			c := cfn(t, db, *to, cm)
+
+			target := *to
+			target.DocumentName = from.DocumentName
+			target.Content = from.Content
+			target.RawContent = from.RawContent
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			merge := func() error {
+				return db.MergeDocumentBranch(ctx, c.Actor, *from, target)
+			}
+
+			var err error
+
+			if c.Hold != nil {
+				err = runWhileHeld(t, db, c.Hold, merge, c.Rest)
+			} else {
+				err = merge()
+			}
+
+			testutil.RequireEqualError(t, c.Err, err)
+
+			stored, err := db.FetchDocumentByBranchID(t.Context(), to.BranchID, to.OrganizationID)
+			require.NoError(t, err)
+
+			hooks, err := db.FetchDocumentHooksByBranchID(t.Context(), to.BranchID, to.OrganizationID)
+			require.NoError(t, err)
+			require.Len(t, hooks, 1)
+
+			approvals, err := db.FetchBranchReviewers(t.Context(), to.BranchID, to.OrganizationID)
+			require.NoError(t, err)
+
+			if c.Err != nil {
+				assert.Equal(t, to.Content, stored.Content)
+				assert.Equal(t, removed.ID, hooks[0].ID)
+				assert.Equal(t, []xid.ID{tags[0].ID}, branchTagIDs(t, db, to.BranchID))
+				assert.Empty(t, approvals)
+				assert.False(t, fetchStoredDocumentComment(t, db, cm.ID).DeletedAt.Valid)
+				assert.Zero(t, countHistoryEntries(t, db, to.BranchID))
+				assertRecorded(t, db, to.OrganizationID, to.ID)
+
+				return
+			}
+
+			assert.Equal(t, from.DocumentName, stored.DocumentName)
+			assert.Equal(t, from.Content, stored.Content)
+			assert.Equal(t, added.CrossBranchID, hooks[0].CrossBranchID)
+			assert.False(t, hooks[0].State.Valid)
+			assert.Equal(t, []xid.ID{tags[1].ID}, branchTagIDs(t, db, to.BranchID))
+			assert.True(t, fetchStoredDocumentComment(t, db, cm.ID).DeletedAt.Valid)
+
+			require.Len(t, approvals, len(reviewers))
+
+			for i := range reviewers {
+				reviewers[i].BranchID = to.BranchID
+			}
+
+			assert.ElementsMatch(t, reviewers, approvals)
+
+			// the history entry lists the hooks the merge brought.
+			entry, err := db.fetchNewestDocumentBranchHistoryEntry(t.Context(), db.sql, to.BranchID)
+			require.NoError(t, err)
+			assert.True(t, entry.Boundary)
+			assert.Len(t, entry.Hooks, 1)
+
+			assertRecorded(t, db, to.OrganizationID, to.ID, activity.NewBranchMerged(c.Actor, *from, target, activity.Merge{
+				Reviewers:       reviewers,
+				CommentsCleared: 1,
+				HooksBefore:     []hook.Hook{removed},
+				HooksAfter:      []hook.Hook{added},
+			}))
+		})
+	}
+}
+
+func Test_agent_DeleteDocumentBranch(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Actor            document.Actor
+		Document         document.Document
 		HookID           xid.ID
-		Err              error
+		// Hold and Rest are the halves of a save the delete waits for.
+		Hold func(*testing.T, *sqlx.Tx)
+		Rest func(*testing.T, *sqlx.Tx)
+		// Renamed is the name the branch got after Document was read.
+		Renamed string
+		// Before are the entries the document already has.
+		Before []activity.Entry
+		// Gone indicates whether the branch was deleted before.
+		Gone bool
+		Err  error
 		// Check inspects what the delete left behind.
 		Check func(t *testing.T, db *DB)
 	}
@@ -347,9 +599,50 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 
 			return tcase{
 				CancelledContext: true,
-				BranchID:         branch.BranchID,
-				OrganizationID:   branch.OrganizationID,
+				Actor:            document.SystemActor(),
+				Document:         *branch,
 				Err:              assert.AnError,
+			}
+		},
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, nil)[0]
+
+			return tcase{
+				Actor:    document.UserActor("unknown"),
+				Document: document.Document{ID: c.DocumentID, BranchID: c.BranchID, OrganizationID: c.OrganizationID},
+				Err:      assert.AnError,
+				Check: func(t *testing.T, db *DB) {
+					assert.False(t, fetchStoredDocumentComment(t, db, c.ID).DeletedAt.Valid)
+				},
+			}
+		},
+		"Branch that is already gone": func(t *testing.T, db *DB) tcase {
+			branch := *prepDocumentBranches(t, db, 1, nil)[0]
+			branch.BranchID = xid.New()
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Document: branch,
+				Gone:     true,
+			}
+		},
+		"Delete while the branch is being saved": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+			c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+				c.DocumentID = branch.ID
+				c.OrganizationID = branch.OrganizationID
+				c.BranchID = branch.BranchID
+			})[0]
+			hold, rest := prepSave(t, db, *branch, c)
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Document: *branch,
+				Hold:     hold,
+				Rest:     rest,
+				Check: func(t *testing.T, db *DB) {
+					assert.True(t, fetchStoredDocumentComment(t, db, c.ID).DeletedAt.Valid)
+				},
 			}
 		},
 		// the hook survives its branch: it holds an external watcher that
@@ -365,42 +658,52 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 			})[0]
 
 			return tcase{
-				BranchID:       branch.BranchID,
-				OrganizationID: branch.OrganizationID,
-				HookID:         hk.ID,
+				Actor:    document.SystemActor(),
+				Document: *branch,
+				HookID:   hk.ID,
 			}
 		},
-		"Activity entries go with the branch": func(t *testing.T, db *DB) tcase {
-			entries := prepDocumentActivityEntries(t, db, 2, nil)
-			other := prepDocumentActivityEntries(t, db, 1, nil)[0]
-			whole := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
-				e.DocumentID = entries[0].DocumentID
-				e.OrganizationID = entries[0].OrganizationID
+		"Activity entries and comments outlive the branch": func(t *testing.T, db *DB) tcase {
+			cm := prepDocumentComments(t, db, 1, nil)[0]
+			e := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
+				e.DocumentID = cm.DocumentID
+				e.OrganizationID = cm.OrganizationID
+				e.Branch = null.ValueFrom(activity.BranchRef{ID: cm.BranchID})
 			})[0]
 
 			return tcase{
-				BranchID:       entries[0].BranchID.V,
-				OrganizationID: entries[0].OrganizationID,
-				Check: func(t *testing.T, db *DB) {
-					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].BranchID.V))
-
-					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.BranchID.V)
-					require.Len(t, kept, 1)
-					assert.Equal(t, other.ID, kept[0].ID)
-
-					// an entry about the whole document stays with it.
-					var n int
-					require.NoError(t, db.sql.Get(&n, "SELECT COUNT(*) FROM document_activity_entries WHERE id = $1", whole.ID))
-					assert.Equal(t, 1, n)
+				Actor: document.SystemActor(),
+				Document: document.Document{
+					ID:             cm.DocumentID,
+					BranchID:       cm.BranchID,
+					BranchName:     "branch-0",
+					OrganizationID: cm.OrganizationID,
 				},
+				Before: []activity.Entry{e},
+				Check: func(t *testing.T, db *DB) {
+					stored := fetchStoredDocumentComment(t, db, cm.ID)
+					assert.True(t, stored.DeletedAt.Valid)
+					assert.Nil(t, stored.Content)
+				},
+			}
+		},
+		"Branch renamed since the read": func(t *testing.T, db *DB) tcase {
+			branch := *prepDocumentBranches(t, db, 1, nil)[0]
+			name := branch.BranchName
+			branch.BranchName = "old name"
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Document: branch,
+				Renamed:  name,
 			}
 		},
 		"Successful delete": func(t *testing.T, db *DB) tcase {
 			branch := prepDocumentBranches(t, db, 1, nil)[0]
 
 			return tcase{
-				BranchID:       branch.BranchID,
-				OrganizationID: branch.OrganizationID,
+				Actor:    document.SystemActor(),
+				Document: *branch,
 			}
 		},
 	}
@@ -419,27 +722,53 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 				cancel()
 			}
 
-			err := db.DeleteDocumentBranchByID(ctx, c.BranchID, c.OrganizationID)
+			del := func() error {
+				return db.DeleteDocumentBranch(ctx, c.Actor, c.Document)
+			}
+
+			var err error
+
+			if c.Hold != nil {
+				err = runWhileHeld(t, db, c.Hold, del, c.Rest)
+			} else {
+				err = del()
+			}
+
 			testutil.RequireEqualError(t, c.Err, err)
 
+			if c.Check != nil {
+				c.Check(t, db)
+			}
+
 			if err != nil {
+				_, err = db.FetchDocumentByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
+				require.NoError(t, err)
+				assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, c.Before...)
+
 				return
 			}
+
+			if c.Renamed != "" {
+				c.Document.BranchName = c.Renamed
+			}
+
+			entries := c.Before
+			if !c.Gone {
+				entries = append(entries, activity.NewBranchDeleted(c.Actor, c.Document))
+			}
+
+			assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, entries...)
 
 			var id xid.ID
 
 			q, args := db.builder.Select("id").
 				From("document_branches").
 				Where(sq.Eq{
-					"id": c.BranchID,
+					"id": c.Document.BranchID,
 				}).MustSql()
 
 			err = db.sql.Get(&id, q, args...)
 			testutil.AssertEqualError(t, sql.ErrNoRows, err)
-
-			if c.Check != nil {
-				c.Check(t, db)
-			}
 
 			if c.HookID.IsZero() {
 				return
@@ -461,7 +790,10 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 func Test_agent_UpdateDocumentBranchMetadata(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
+		Actor            document.Actor
+		Before           document.Document
 		Document         document.Document
+		Entries          []activity.Entry
 		Err              error
 	}
 
@@ -471,8 +803,46 @@ func Test_agent_UpdateDocumentBranchMetadata(t *testing.T) {
 
 			return tcase{
 				CancelledContext: true,
+				Actor:            document.SystemActor(),
+				Before:           *branch,
 				Document:         *branch,
 				Err:              assert.AnError,
+			}
+		},
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			branch := *prepDocumentBranches(t, db, 1, nil)[0]
+
+			renamed := branch
+			renamed.BranchName = "renamed-branch"
+
+			return tcase{
+				Actor:    document.UserActor("unknown"),
+				Before:   branch,
+				Document: renamed,
+				Err:      assert.AnError,
+			}
+		},
+		"Nothing changed": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Before:   *branch,
+				Document: *branch,
+			}
+		},
+		"Branch deleted since the read": func(t *testing.T, db *DB) tcase {
+			branch := *prepDocumentBranches(t, db, 1, nil)[0]
+
+			gone := branch
+			gone.BranchID = xid.New()
+			gone.BranchName = "renamed-branch"
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Before:   branch,
+				Document: gone,
+				Err:      errutil.ErrNotFound,
 			}
 		},
 		"Successful update of an edited branch": func(t *testing.T, db *DB) tcase {
@@ -482,22 +852,34 @@ func Test_agent_UpdateDocumentBranchMetadata(t *testing.T) {
 			// the branch name in place.
 			require.NoError(t, db.UpdateDocument(t.Context(), *branch))
 
+			before := *branch
 			branch.BranchName = "renamed-edited-branch"
 
 			return tcase{
+				Actor:    document.SystemActor(),
+				Before:   before,
 				Document: *branch,
+				Entries:  activity.NewBranchUpdated(document.SystemActor(), before, *branch),
 			}
 		},
 		"Successful update": func(t *testing.T, db *DB) tcase {
 			users := prepUsers(t, db, 1)
 			branch := prepDocumentBranches(t, db, 1, nil)[0]
+			before := *branch
+			actor := document.UserActor(users[0])
 			branch.BranchName = "renamed-branch"
 			branch.Protected = true
 			branch.UpdatedAt = branch.UpdatedAt.Add(time.Hour)
 			branch.LastUpdatedBy = null.StringFrom(users[0])
 
+			entries := activity.NewBranchUpdated(actor, before, *branch)
+			require.Len(t, entries, 2)
+
 			return tcase{
+				Actor:    actor,
+				Before:   before,
 				Document: *branch,
+				Entries:  entries,
 			}
 		},
 	}
@@ -516,16 +898,18 @@ func Test_agent_UpdateDocumentBranchMetadata(t *testing.T) {
 				cancel()
 			}
 
-			err := db.UpdateDocumentBranchMetadata(ctx, c.Document)
+			err := db.UpdateDocumentBranchMetadata(ctx, c.Actor, c.Before, c.Document)
 			testutil.RequireEqualError(t, c.Err, err)
 
+			exp := c.Document
 			if err != nil {
-				return
+				exp = c.Before
 			}
 
-			res, err := db.FetchDocumentByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
+			res, err := db.FetchDocumentByBranchID(t.Context(), exp.BranchID, exp.OrganizationID)
 			require.NoError(t, err)
-			testutil.AssertFilterEqual(t, &c.Document, res)
+			testutil.AssertFilterEqual(t, &exp, res)
+			assertRecorded(t, db, exp.OrganizationID, exp.ID, c.Entries...)
 		})
 	}
 }
@@ -1677,7 +2061,7 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 				hk.CrossBranchID = xid.New()
 				hk.CreatedAt = hk.CreatedAt.Add(time.Duration(i+1) * time.Second)
 
-				require.NoError(t, tx.InsertDocumentHook(t.Context(), hk))
+				require.NoError(t, tx.InsertDocumentHook(t.Context(), document.SystemActor(), hk, nil))
 
 				txs[i] = tx
 

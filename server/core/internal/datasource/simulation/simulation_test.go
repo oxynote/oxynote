@@ -13,7 +13,6 @@ import (
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
@@ -650,7 +649,7 @@ func Test_Checker_Check(t *testing.T) {
 			}
 
 			applier := &ApplierMock{
-				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, activity.Actor, bool) (edit.Result, error) {
+				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, document.Actor, bool) (edit.Result, error) {
 					return c.ApplyResult, c.ApplyErr
 				},
 			}
@@ -709,7 +708,7 @@ func Test_Checker_Check(t *testing.T) {
 				// the clear is core's own write: an ordinary one
 				// would be refused on a protected branch.
 				assert.True(t, call.System)
-				assert.Equal(t, activity.SystemActor(), call.Actor)
+				assert.Equal(t, document.SystemActor(), call.Actor)
 				require.Len(t, call.Ops, 1)
 
 				assert.Equal(t, edit.Operation{

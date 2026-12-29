@@ -3,9 +3,13 @@ package db
 import (
 	"context"
 	"database/sql"
+	"slices"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
+	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -14,11 +18,9 @@ import (
 )
 
 // InsertDocumentComment inserts a new comment into the database together
-// with the first revision of its text, which it returns.
-func (a *agent) InsertDocumentComment(ctx context.Context, c comment.Comment) (comment.Revision, error) {
-	rev := comment.NewRevision(c)
-
-	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+// with the first revision of its text, and records it.
+func (a *agent) InsertDocumentComment(ctx context.Context, actor document.Actor, c comment.Comment) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Insert("document_comments").
 			SetMap(map[string]any{
 				"id":                    c.ID,
@@ -32,6 +34,7 @@ func (a *agent) InsertDocumentComment(ctx context.Context, c comment.Comment) (c
 				"anchor_block_id":       c.AnchorBlockID,
 				"content":               c.Content,
 				"diff_deletion_context": c.DiffDeletionContext,
+				"anchor":                c.Anchor,
 				"created_at":            c.CreatedAt,
 				"updated_at":            c.UpdatedAt,
 			}).MustSql()
@@ -40,22 +43,18 @@ func (a *agent) InsertDocumentComment(ctx context.Context, c comment.Comment) (c
 			return err
 		}
 
-		return a.recordDocumentCommentRevision(ctx, tx, rev)
-	})
-	if err != nil {
-		return comment.Revision{}, err
-	}
+		if err := a.recordDocumentCommentRevision(ctx, tx, comment.NewRevision(c)); err != nil {
+			return err
+		}
 
-	return rev, nil
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewCommentEntry(actor, activity.TypeCommentCreated, c))
+	})
 }
 
-// InsertDocumentCommentReply inserts a new reply to a comment into the
-// database together with the first revision of its text, which it
-// returns.
-func (a *agent) InsertDocumentCommentReply(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error) {
-	rev := comment.NewReplyRevision(r)
-
-	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+// InsertDocumentCommentReply inserts a new reply to the comment into the
+// database together with the first revision of its text, and records it.
+func (a *agent) InsertDocumentCommentReply(ctx context.Context, actor document.Actor, c comment.Comment, r comment.Reply) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Insert("document_comment_replies").
 			SetMap(map[string]any{
 				"id":                     r.ID,
@@ -71,13 +70,12 @@ func (a *agent) InsertDocumentCommentReply(ctx context.Context, r comment.Reply)
 			return err
 		}
 
-		return a.recordDocumentCommentReplyRevision(ctx, tx, rev)
-	})
-	if err != nil {
-		return comment.ReplyRevision{}, err
-	}
+		if err := a.recordDocumentCommentReplyRevision(ctx, tx, comment.NewReplyRevision(r)); err != nil {
+			return err
+		}
 
-	return rev, nil
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewCommentReplied(actor, c, r))
+	})
 }
 
 // FetchDocumentComment retrieves a comment by its ID along with its live
@@ -144,13 +142,11 @@ func (a *agent) FetchDocumentCommentReply(ctx context.Context, id, commentID xid
 }
 
 // UpdateDocumentComment updates an existing comment in the database and
-// records a revision of its text, which it returns. A deleted comment is
-// not found, so a delete that lands first wins. The resolved status is
-// left to UpdateDocumentCommentStatus, so an edit never undoes a resolve.
-func (a *agent) UpdateDocumentComment(ctx context.Context, c comment.Comment) (comment.Revision, error) {
-	rev := comment.NewRevision(c)
-
-	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+// records a revision of its text. A deleted comment is not found, so a
+// delete that lands first wins. The resolved status is left to
+// UpdateDocumentCommentStatus, so an edit never undoes a resolve.
+func (a *agent) UpdateDocumentComment(ctx context.Context, c comment.Comment) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Update("document_comments").
 			SetMap(map[string]any{
 				"content":         c.Content,
@@ -178,44 +174,55 @@ func (a *agent) UpdateDocumentComment(ctx context.Context, c comment.Comment) (c
 			return errutil.ErrNotFound
 		}
 
-		return a.recordDocumentCommentRevision(ctx, tx, rev)
+		return a.recordDocumentCommentRevision(ctx, tx, comment.NewRevision(c))
 	})
-	if err != nil {
-		return comment.Revision{}, err
-	}
-
-	return rev, nil
 }
 
 // UpdateDocumentCommentStatus stores whether a comment is resolved, and by
-// whom, and reports whether the status changed. A comment that already has
-// the status is left as it is, so of two concurrent resolves only one
-// changes it. The text stays, so no revision is recorded.
-func (a *agent) UpdateDocumentCommentStatus(ctx context.Context, c comment.Comment) (bool, error) {
-	q, args := a.builder.Update("document_comments").
-		SetMap(map[string]any{
-			"resolved":       c.Resolved,
-			"fk_resolved_by": c.ResolvedBy,
-			"resolved_at":    c.ResolvedAt,
-		}).
-		Where(sq.Eq{
-			"id":                 c.ID,
-			"fk_document_id":     c.DocumentID,
-			"fk_organization_id": c.OrganizationID,
-			"resolved":           !c.Resolved,
-		}).MustSql()
+// whom, records it, and reports whether the status changed. A comment that
+// already has the status is left as it is, so of two concurrent resolves
+// only one changes it. The text stays, so no revision is recorded.
+func (a *agent) UpdateDocumentCommentStatus(ctx context.Context, actor document.Actor, c comment.Comment) (bool, error) {
+	var changed bool
 
-	res, err := a.sql.ExecContext(ctx, q, args...)
-	if err != nil {
-		return false, err
-	}
+	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		q, args := a.builder.Update("document_comments").
+			SetMap(map[string]any{
+				"resolved":       c.Resolved,
+				"fk_resolved_by": c.ResolvedBy,
+				"resolved_at":    c.ResolvedAt,
+			}).
+			Where(sq.Eq{
+				"id":                 c.ID,
+				"fk_document_id":     c.DocumentID,
+				"fk_organization_id": c.OrganizationID,
+				"resolved":           !c.Resolved,
+			}).MustSql()
 
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
 
-	return n > 0, nil
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		changed = n > 0
+		if !changed {
+			return nil
+		}
+
+		tp := activity.TypeCommentReopened
+		if c.Resolved {
+			tp = activity.TypeCommentResolved
+		}
+
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewCommentEntry(actor, tp, c))
+	})
+
+	return changed, err
 }
 
 // UpdateDocumentCommentDetachedAt stores when a comment was found detached,
@@ -254,13 +261,61 @@ func (a *agent) UpdateDocumentCommentDetachedAt(ctx context.Context, c comment.C
 	return n > 0, nil
 }
 
-// UpdateDocumentCommentReply updates an existing reply in the database and
-// records a revision of its text, which it returns. A deleted reply is
-// not found.
-func (a *agent) UpdateDocumentCommentReply(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error) {
-	rev := comment.NewReplyRevision(r)
+// UpdateDocumentCommentAnchor stores what an open comment is on.
+func (a *agent) UpdateDocumentCommentAnchor(ctx context.Context, c comment.Comment) error {
+	q, args := a.builder.Update("document_comments").
+		Set("anchor", c.Anchor).
+		Where(sq.Eq{
+			"id":                 c.ID,
+			"fk_branch_id":       c.BranchID,
+			"fk_organization_id": c.OrganizationID,
+			"resolved":           false,
+			"deleted_at":         nil,
+		}).
+		MustSql()
 
-	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+	_, err := a.sql.ExecContext(ctx, q, args...)
+
+	return err
+}
+
+// UpdateDocumentCommentsLostEdit stores the edit that took the place of the
+// given open comments out of the branch. A null edit clears it, on resolved
+// comments too, so a reopened one names no old edit. A comment on deleted
+// content is skipped, because it can lose its place with no edit to its
+// marks, and then the stored edit would be the wrong one.
+func (a *agent) UpdateDocumentCommentsLostEdit(
+	ctx context.Context,
+	ids []string,
+	branchID xid.ID,
+	organizationID string,
+	le null.Value[comment.LostEdit],
+) error {
+	b := a.builder.Update("document_comments").
+		Set("lost_edit", le).
+		Where(sq.Eq{
+			"id":                    ids,
+			"fk_branch_id":          branchID,
+			"fk_organization_id":    organizationID,
+			"deleted_at":            nil,
+			"diff_deletion_context": nil,
+		})
+
+	if le.Valid {
+		b = b.Where(sq.Eq{"resolved": false})
+	}
+
+	q, args := b.MustSql()
+
+	_, err := a.sql.ExecContext(ctx, q, args...)
+
+	return err
+}
+
+// UpdateDocumentCommentReply updates an existing reply in the database and
+// records a revision of its text. A deleted reply is not found.
+func (a *agent) UpdateDocumentCommentReply(ctx context.Context, r comment.Reply) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Update("document_comment_replies").
 			SetMap(map[string]any{
 				"content":    r.Content,
@@ -287,13 +342,8 @@ func (a *agent) UpdateDocumentCommentReply(ctx context.Context, r comment.Reply)
 			return errutil.ErrNotFound
 		}
 
-		return a.recordDocumentCommentReplyRevision(ctx, tx, rev)
+		return a.recordDocumentCommentReplyRevision(ctx, tx, comment.NewReplyRevision(r))
 	})
-	if err != nil {
-		return comment.ReplyRevision{}, err
-	}
-
-	return rev, nil
 }
 
 // DeleteDocumentComment soft-deletes a comment, clearing its text. A
@@ -461,9 +511,11 @@ func (a *agent) FetchOpenDocumentCommentsUnsafe(ctx context.Context, documentID 
 // DeleteDocumentCommentsByBranchID soft-deletes every live comment of a
 // branch and every live reply in those threads, clearing their text. The
 // replies go too, because a live reply would keep a deleted comment's
-// thread listed.
-func (a *agent) DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) error {
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+// thread listed. It returns the number of threads that were still listed.
+func (a *agent) DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (int, error) {
+	cleared := make(map[xid.ID]bool)
+
+	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		deleted := map[string]any{
 			"content":    nil,
 			"deleted_at": timeutil.Now(),
@@ -483,9 +535,12 @@ func (a *agent) DeleteDocumentCommentsByBranchID(ctx context.Context, branchID x
 				"deleted_at":         nil,
 			}).
 			Where(threads.Prefix("fk_document_comment_id IN (").Suffix(")")).
+			Suffix("RETURNING fk_document_comment_id").
 			MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		var replied []xid.ID
+
+		if err := sqlx.SelectContext(ctx, tx, &replied, q, args...); err != nil {
 			return err
 		}
 
@@ -496,12 +551,23 @@ func (a *agent) DeleteDocumentCommentsByBranchID(ctx context.Context, branchID x
 				"fk_organization_id": organizationID,
 				"deleted_at":         nil,
 			}).
+			Suffix("RETURNING id").
 			MustSql()
 
-		_, err := tx.ExecContext(ctx, q, args...)
+		var commented []xid.ID
 
-		return err
+		if err := sqlx.SelectContext(ctx, tx, &commented, q, args...); err != nil {
+			return err
+		}
+
+		for _, id := range slices.Concat(replied, commented) {
+			cleared[id] = true
+		}
+
+		return nil
 	})
+
+	return len(cleared), err
 }
 
 // selectDocumentComment prepares a sql select statement for fetching comments.
@@ -519,6 +585,8 @@ func (a *agent) selectDocumentComment(b sq.SelectBuilder) sq.SelectBuilder {
 		`document_comments.content AS "content"`,
 		`document_comments.diff_deletion_context AS "diff_deletion_context"`,
 		`document_comments.detached_at AS "detached_at"`,
+		`document_comments.anchor AS "anchor"`,
+		`CASE WHEN document_comments.detached_at IS NOT NULL THEN document_comments.lost_edit END AS "lost_edit"`,
 		`document_comments.created_at AS "created_at"`,
 		`document_comments.updated_at AS "updated_at"`,
 		`document_comments.deleted_at AS "deleted_at"`,

@@ -7,7 +7,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/rs/xid"
 )
@@ -22,16 +22,16 @@ var _ HookManager = &HookManagerMock{}
 //
 //		// make and configure a mocked HookManager
 //		mockedHookManager := &HookManagerMock{
-//			CreateHookFunc: func(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error) {
+//			CreateHookFunc: func(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error) {
 //				panic("mock out the CreateHook method")
 //			},
-//			DeleteHookFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor activity.Actor) error {
+//			DeleteHookFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor document.Actor) error {
 //				panic("mock out the DeleteHook method")
 //			},
-//			ResetHookFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error) {
+//			ResetHookFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error) {
 //				panic("mock out the ResetHook method")
 //			},
-//			UpdateHookFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor activity.Actor) (*hook.Hook, error) {
+//			UpdateHookFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor document.Actor) (*hook.Hook, error) {
 //				panic("mock out the UpdateHook method")
 //			},
 //		}
@@ -42,16 +42,16 @@ var _ HookManager = &HookManagerMock{}
 //	}
 type HookManagerMock struct {
 	// CreateHookFunc mocks the CreateHook method.
-	CreateHookFunc func(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error)
+	CreateHookFunc func(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error)
 
 	// DeleteHookFunc mocks the DeleteHook method.
-	DeleteHookFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor activity.Actor) error
+	DeleteHookFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor document.Actor) error
 
 	// ResetHookFunc mocks the ResetHook method.
-	ResetHookFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error)
+	ResetHookFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error)
 
 	// UpdateHookFunc mocks the UpdateHook method.
-	UpdateHookFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor activity.Actor) (*hook.Hook, error)
+	UpdateHookFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor document.Actor) (*hook.Hook, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -66,7 +66,7 @@ type HookManagerMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 		}
 		// DeleteHook holds details about calls to the DeleteHook method.
 		DeleteHook []struct {
@@ -79,7 +79,7 @@ type HookManagerMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 		}
 		// ResetHook holds details about calls to the ResetHook method.
 		ResetHook []struct {
@@ -92,7 +92,7 @@ type HookManagerMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 		}
 		// UpdateHook holds details about calls to the UpdateHook method.
 		UpdateHook []struct {
@@ -107,7 +107,7 @@ type HookManagerMock struct {
 			// UI is the ui argument value.
 			UI hook.UpdateInput
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 		}
 	}
 	lockCreateHook sync.RWMutex
@@ -117,13 +117,13 @@ type HookManagerMock struct {
 }
 
 // CreateHook calls CreateHookFunc.
-func (mock *HookManagerMock) CreateHook(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error) {
+func (mock *HookManagerMock) CreateHook(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		Ci             hook.CreateInput
 		DocumentID     xid.ID
 		OrganizationID string
-		Actor          activity.Actor
+		Actor          document.Actor
 	}{
 		Ctx:            ctx,
 		Ci:             ci,
@@ -153,14 +153,14 @@ func (mock *HookManagerMock) CreateHookCalls() []struct {
 	Ci             hook.CreateInput
 	DocumentID     xid.ID
 	OrganizationID string
-	Actor          activity.Actor
+	Actor          document.Actor
 } {
 	var calls []struct {
 		Ctx            context.Context
 		Ci             hook.CreateInput
 		DocumentID     xid.ID
 		OrganizationID string
-		Actor          activity.Actor
+		Actor          document.Actor
 	}
 	mock.lockCreateHook.RLock()
 	calls = mock.calls.CreateHook
@@ -169,13 +169,13 @@ func (mock *HookManagerMock) CreateHookCalls() []struct {
 }
 
 // DeleteHook calls DeleteHookFunc.
-func (mock *HookManagerMock) DeleteHook(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor activity.Actor) error {
+func (mock *HookManagerMock) DeleteHook(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor document.Actor) error {
 	callInfo := struct {
 		Ctx            context.Context
 		ID             xid.ID
 		DocumentID     xid.ID
 		OrganizationID string
-		Actor          activity.Actor
+		Actor          document.Actor
 	}{
 		Ctx:            ctx,
 		ID:             id,
@@ -204,14 +204,14 @@ func (mock *HookManagerMock) DeleteHookCalls() []struct {
 	ID             xid.ID
 	DocumentID     xid.ID
 	OrganizationID string
-	Actor          activity.Actor
+	Actor          document.Actor
 } {
 	var calls []struct {
 		Ctx            context.Context
 		ID             xid.ID
 		DocumentID     xid.ID
 		OrganizationID string
-		Actor          activity.Actor
+		Actor          document.Actor
 	}
 	mock.lockDeleteHook.RLock()
 	calls = mock.calls.DeleteHook
@@ -220,13 +220,13 @@ func (mock *HookManagerMock) DeleteHookCalls() []struct {
 }
 
 // ResetHook calls ResetHookFunc.
-func (mock *HookManagerMock) ResetHook(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error) {
+func (mock *HookManagerMock) ResetHook(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		ID             xid.ID
 		DocumentID     xid.ID
 		OrganizationID string
-		Actor          activity.Actor
+		Actor          document.Actor
 	}{
 		Ctx:            ctx,
 		ID:             id,
@@ -256,14 +256,14 @@ func (mock *HookManagerMock) ResetHookCalls() []struct {
 	ID             xid.ID
 	DocumentID     xid.ID
 	OrganizationID string
-	Actor          activity.Actor
+	Actor          document.Actor
 } {
 	var calls []struct {
 		Ctx            context.Context
 		ID             xid.ID
 		DocumentID     xid.ID
 		OrganizationID string
-		Actor          activity.Actor
+		Actor          document.Actor
 	}
 	mock.lockResetHook.RLock()
 	calls = mock.calls.ResetHook
@@ -272,14 +272,14 @@ func (mock *HookManagerMock) ResetHookCalls() []struct {
 }
 
 // UpdateHook calls UpdateHookFunc.
-func (mock *HookManagerMock) UpdateHook(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor activity.Actor) (*hook.Hook, error) {
+func (mock *HookManagerMock) UpdateHook(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor document.Actor) (*hook.Hook, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		ID             xid.ID
 		DocumentID     xid.ID
 		OrganizationID string
 		UI             hook.UpdateInput
-		Actor          activity.Actor
+		Actor          document.Actor
 	}{
 		Ctx:            ctx,
 		ID:             id,
@@ -311,7 +311,7 @@ func (mock *HookManagerMock) UpdateHookCalls() []struct {
 	DocumentID     xid.ID
 	OrganizationID string
 	UI             hook.UpdateInput
-	Actor          activity.Actor
+	Actor          document.Actor
 } {
 	var calls []struct {
 		Ctx            context.Context
@@ -319,7 +319,7 @@ func (mock *HookManagerMock) UpdateHookCalls() []struct {
 		DocumentID     xid.ID
 		OrganizationID string
 		UI             hook.UpdateInput
-		Actor          activity.Actor
+		Actor          document.Actor
 	}
 	mock.lockUpdateHook.RLock()
 	calls = mock.calls.UpdateHook

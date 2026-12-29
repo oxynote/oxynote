@@ -14,6 +14,7 @@ import {
 	createPendingCommentId,
 	deleteCommentFromEditor,
 	deletePendingCommentData,
+	getCommentAnchor,
 	isPendingCommentId,
 	pendingCommentBelongsToActiveUser,
 	trimCommentContent,
@@ -46,6 +47,7 @@ import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
 import { DiffStatus, segmentSelectionByDiffStatus } from "../diff/position-map"
 import type { PositionMap } from "../diff/position-map"
 import type {
+	DocumentCommentAnchor,
 	DocumentCommentDiffDeletionContext,
 	DocumentCommentCreateRequest,
 } from "~/utils/api/comment"
@@ -172,6 +174,9 @@ const selectedComment = ref<{
 		attrs: CommentAttrs
 	}
 	nodeComment?: NodeCommentMatch
+	// what the comment is on, read when it opens. A collaborator's edit can
+	// drop the mark of a draft from the diff view.
+	anchor?: DocumentCommentAnchor
 } | null>(null)
 const recentlyClosedNodeCommentIds = ref<string[]>([]) // needed to prevent immediate re-opening (especially with click)
 // suppresses reinjectDeletedContentMarks while a diff comment save
@@ -678,6 +683,10 @@ async function selectComment(
 			selectedComment.value = {
 				id: found.attrs.commentId,
 				textComment: found,
+				anchor: getCommentAnchor(
+					activeEditor.value.state.doc,
+					found.attrs.commentId,
+				),
 			}
 
 			await nextTick()
@@ -712,6 +721,10 @@ async function selectComment(
 			selectedComment.value = {
 				id: found.nodeCommentId,
 				nodeComment: found,
+				anchor: getCommentAnchor(
+					activeEditor.value.state.doc,
+					found.nodeCommentId,
+				),
 			}
 			recentlyClosedNodeCommentIds.value =
 				recentlyClosedNodeCommentIds.value.filter(
@@ -1051,6 +1064,7 @@ async function saveComment() {
 			content: content,
 			anchorBlockID: anchorBlockId,
 			branchId: editorStore.activeBranchId,
+			anchor: selectedComment.value?.anchor,
 			...(diffDeletionContext ? { diffDeletionContext } : {}),
 		}
 

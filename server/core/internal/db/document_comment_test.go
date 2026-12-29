@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -74,6 +76,8 @@ func prepDocumentComments(t *testing.T, db *DB, count int, fn func(int, *comment
 				"content":               c.Content,
 				"diff_deletion_context": c.DiffDeletionContext,
 				"detached_at":           c.DetachedAt,
+				"anchor":                c.Anchor,
+				"lost_edit":             c.LostEdit,
 				"created_at":            c.CreatedAt,
 				"updated_at":            c.UpdatedAt,
 				"deleted_at":            c.DeletedAt,
@@ -191,6 +195,7 @@ func prepDocumentCommentReplies(t *testing.T, db *DB, count int, fn func(int, *c
 
 func Test_agent_InsertDocumentComment(t *testing.T) {
 	type tcase struct {
+		Actor   document.Actor
 		Comment comment.Comment
 		Err     error
 	}
@@ -198,6 +203,7 @@ func Test_agent_InsertDocumentComment(t *testing.T) {
 	cc := map[string]func(*testing.T, *DB) tcase{
 		"Non-existent branch": func(_ *testing.T, _ *DB) tcase {
 			return tcase{
+				Actor: document.SystemActor(),
 				Comment: comment.Comment{
 					ID:             xid.New(),
 					DocumentID:     xid.New(),
@@ -211,11 +217,28 @@ func Test_agent_InsertDocumentComment(t *testing.T) {
 				Err: assert.AnError,
 			}
 		},
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+
+			return tcase{
+				Actor: document.UserActor("unknown"),
+				Comment: comment.Comment{
+					ID:             xid.New(),
+					DocumentID:     branch.ID,
+					OrganizationID: branch.OrganizationID,
+					BranchID:       branch.BranchID,
+					Content:        comment.Content{"text": "hello"},
+					CreatedAt:      timeutil.Now().Truncate(time.Second),
+				},
+				Err: assert.AnError,
+			}
+		},
 		"Successful insert": func(t *testing.T, db *DB) tcase {
 			branch := prepDocumentBranches(t, db, 1, nil)[0]
 			users := prepUsers(t, db, 1)
 
 			return tcase{
+				Actor: document.UserActor(users[0]),
 				Comment: comment.Comment{
 					ID:             xid.New(),
 					DocumentID:     branch.ID,
@@ -241,33 +264,44 @@ func Test_agent_InsertDocumentComment(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			rev, err := db.InsertDocumentComment(t.Context(), c.Comment)
+			err := db.InsertDocumentComment(t.Context(), c.Actor, c.Comment)
 			testutil.RequireEqualError(t, c.Err, err)
 
+			res, ferr := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
+
 			if err != nil {
+				testutil.AssertEqualError(t, sql.ErrNoRows, ferr)
+				assertRecorded(t, db, c.Comment.OrganizationID, c.Comment.DocumentID)
+
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentRevision(t.Context(), c.Comment.ID, c.Comment.OrganizationID)
-			require.NoError(t, err)
-			assert.Equal(t, newest, rev)
-
-			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
-			require.NoError(t, err)
+			require.NoError(t, ferr)
 			testutil.AssertFilterEqual(t, &c.Comment, res)
+			assert.Equal(t, []comment.Content{c.Comment.Content}, fetchDocumentCommentRevisionTexts(t, db, c.Comment.ID))
+			assertRecorded(
+				t,
+				db,
+				c.Comment.OrganizationID,
+				c.Comment.DocumentID,
+				activity.NewCommentEntry(c.Actor, activity.TypeCommentCreated, c.Comment),
+			)
 		})
 	}
 }
 
 func Test_agent_InsertDocumentCommentReply(t *testing.T) {
 	type tcase struct {
-		Reply comment.Reply
-		Err   error
+		Actor   document.Actor
+		Comment comment.Comment
+		Reply   comment.Reply
+		Err     error
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
 		"Non-existent comment": func(_ *testing.T, _ *DB) tcase {
 			return tcase{
+				Actor: document.SystemActor(),
 				Reply: comment.Reply{
 					ID:             xid.New(),
 					CommentID:      xid.New(),
@@ -280,11 +314,29 @@ func Test_agent_InsertDocumentCommentReply(t *testing.T) {
 				Err: assert.AnError,
 			}
 		},
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, nil)[0]
+
+			return tcase{
+				Actor:   document.UserActor("unknown"),
+				Comment: c,
+				Reply: comment.Reply{
+					ID:             xid.New(),
+					CommentID:      c.ID,
+					OrganizationID: c.OrganizationID,
+					Content:        comment.Content{"text": "hello"},
+					CreatedAt:      timeutil.Now().Truncate(time.Second),
+				},
+				Err: assert.AnError,
+			}
+		},
 		"Successful insert": func(t *testing.T, db *DB) tcase {
 			c := prepDocumentComments(t, db, 1, nil)[0]
 			users := prepUsers(t, db, 1)
 
 			return tcase{
+				Actor:   document.UserActor(users[0]),
+				Comment: c,
 				Reply: comment.Reply{
 					ID:             xid.New(),
 					CommentID:      c.ID,
@@ -307,20 +359,28 @@ func Test_agent_InsertDocumentCommentReply(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			rev, err := db.InsertDocumentCommentReply(t.Context(), c.Reply)
+			err := db.InsertDocumentCommentReply(t.Context(), c.Actor, c.Comment, c.Reply)
 			testutil.RequireEqualError(t, c.Err, err)
 
+			res, ferr := db.FetchDocumentCommentReply(t.Context(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
+
 			if err != nil {
+				testutil.AssertEqualError(t, sql.ErrNoRows, ferr)
+				assertRecorded(t, db, c.Comment.OrganizationID, c.Comment.DocumentID)
+
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentReplyRevision(t.Context(), c.Reply.ID, c.Reply.OrganizationID)
-			require.NoError(t, err)
-			assert.Equal(t, newest, rev)
-
-			res, err := db.FetchDocumentCommentReply(t.Context(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
-			require.NoError(t, err)
+			require.NoError(t, ferr)
 			testutil.AssertFilterEqual(t, &c.Reply, res)
+			assert.Equal(t, []comment.Content{c.Reply.Content}, fetchDocumentCommentReplyRevisionTexts(t, db, c.Reply.ID))
+			assertRecorded(
+				t,
+				db,
+				c.Comment.OrganizationID,
+				c.Comment.DocumentID,
+				activity.NewCommentReplied(c.Actor, c.Comment, c.Reply),
+			)
 		})
 	}
 }
@@ -514,7 +574,7 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 			resolved.ResolvedBy = null.StringFrom(users[0])
 			resolved.ResolvedAt = null.TimeFrom(timeutil.Now().Truncate(time.Second))
 
-			changed, err := db.UpdateDocumentCommentStatus(t.Context(), resolved)
+			changed, err := db.UpdateDocumentCommentStatus(t.Context(), document.SystemActor(), resolved)
 			require.NoError(t, err)
 			require.True(t, changed)
 
@@ -557,20 +617,21 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 				cancel()
 			}
 
-			rev, err := db.UpdateDocumentComment(ctx, c.Comment)
+			err := db.UpdateDocumentComment(ctx, c.Comment)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentRevision(t.Context(), c.Comment.ID, c.Comment.OrganizationID)
-			require.NoError(t, err)
-			assert.Equal(t, newest, rev)
-
 			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Result, res)
+
+			// the first text comes from the insert.
+			texts := fetchDocumentCommentRevisionTexts(t, db, c.Comment.ID)
+			require.Len(t, texts, 2)
+			assert.Equal(t, c.Comment.Content, texts[1])
 		})
 	}
 }
@@ -578,9 +639,11 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
+		Actor            document.Actor
 		Comment          comment.Comment
-		Changed          bool
-		Err              error
+		// Type is the entry's type. It is empty when none is written.
+		Type activity.Type
+		Err  error
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -591,15 +654,39 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 				Err:              assert.AnError,
 			}
 		},
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, nil)[0]
+			c.Resolved = true
+
+			return tcase{
+				Actor:   document.UserActor("unknown"),
+				Comment: c,
+				Err:     assert.AnError,
+			}
+		},
 		"Status already set": func(t *testing.T, db *DB) tcase {
 			c := prepDocumentComments(t, db, 1, nil)[0]
 			c.Replies = []comment.Reply{}
 
 			return tcase{
+				Actor:   document.SystemActor(),
 				Comment: c,
 			}
 		},
-		"Successful update": func(t *testing.T, db *DB) tcase {
+		"Successful reopen": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+				c.Resolved = true
+				c.ResolvedAt = null.TimeFrom(c.CreatedAt)
+			})[0].Unresolve()
+			c.Replies = []comment.Reply{}
+
+			return tcase{
+				Actor:   document.SystemActor(),
+				Comment: c,
+				Type:    activity.TypeCommentReopened,
+			}
+		},
+		"Successful resolve": func(t *testing.T, db *DB) tcase {
 			users := prepUsers(t, db, 1)
 			c := prepDocumentComments(t, db, 1, nil)[0]
 			c.Resolved = true
@@ -608,8 +695,9 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 			c.Replies = []comment.Reply{}
 
 			return tcase{
+				Actor:   document.UserActor(users[0]),
 				Comment: c,
-				Changed: true,
+				Type:    activity.TypeCommentResolved,
 			}
 		},
 	}
@@ -628,14 +716,24 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 				cancel()
 			}
 
-			changed, err := db.UpdateDocumentCommentStatus(ctx, c.Comment)
+			changed, err := db.UpdateDocumentCommentStatus(ctx, c.Actor, c.Comment)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
+				assert.False(t, fetchStoredDocumentComment(t, db, c.Comment.ID).Resolved)
+				assertRecorded(t, db, c.Comment.OrganizationID, c.Comment.DocumentID)
+
 				return
 			}
 
-			assert.Equal(t, c.Changed, changed)
+			assert.Equal(t, c.Type != "", changed)
+
+			var entries []activity.Entry
+			if changed {
+				entries = append(entries, activity.NewCommentEntry(c.Actor, c.Type, c.Comment))
+			}
+
+			assertRecorded(t, db, c.Comment.OrganizationID, c.Comment.DocumentID, entries...)
 
 			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			require.NoError(t, err)
@@ -759,6 +857,145 @@ func Test_agent_UpdateDocumentCommentDetachedAt(t *testing.T) {
 	}
 }
 
+func Test_agent_UpdateDocumentCommentAnchor(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Comment          comment.Comment
+		Stored           bool
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				CancelledContext: true,
+				Comment:          prepDocumentComments(t, db, 1, nil)[0],
+				Err:              assert.AnError,
+			}
+		},
+		"Resolved comment": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) { c.Resolved = true })[0],
+			}
+		},
+		"Comment of another organization": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, nil)[0]
+			c.OrganizationID = "other"
+
+			return tcase{Comment: c}
+		},
+		// a fork still holds the marks of its source's comments.
+		"Comment of another branch": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, nil)[0]
+			c.BranchID = xid.New()
+
+			return tcase{Comment: c}
+		},
+		"Successful update": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: prepDocumentComments(t, db, 1, nil)[0],
+				Stored:  true,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			c.Comment.Anchor = null.ValueFrom(comment.Anchor{
+				Text:      "quote",
+				BlockType: null.ValueFrom(document.BlockNodeHeading),
+				Section:   null.StringFrom("Intro"),
+			})
+
+			err := db.UpdateDocumentCommentAnchor(ctx, c.Comment)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			stored := fetchStoredDocumentComment(t, db, c.Comment.ID).Anchor
+			assert.Equal(t, c.Stored, stored.Valid)
+
+			if c.Stored {
+				assert.Equal(t, c.Comment.Anchor, stored)
+			}
+		})
+	}
+}
+
+func Test_agent_UpdateDocumentCommentsLostEdit(t *testing.T) {
+	db := prepTempDB(t)
+	comments := prepDocumentComments(t, db, 4, func(i int, c *comment.Comment) {
+		c.Resolved = i == 1
+		c.DetachedAt = null.TimeFrom(c.CreatedAt)
+
+		if i == 2 {
+			c.DiffDeletionContext = null.ValueFrom(json.RawMessage(`{}`))
+		}
+	})
+	branchID, orgID := comments[0].BranchID, comments[0].OrganizationID
+	ids := []string{comments[0].ID.String(), comments[1].ID.String(), comments[2].ID.String(), "unknown"}
+
+	le := null.ValueFrom(comment.LostEdit{
+		EditID:  null.ValueFrom(xid.New()),
+		Editors: []document.Actor{document.UserActor("user")},
+		At:      timeutil.Now().Truncate(time.Second),
+	})
+
+	// error
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.Error(t, db.UpdateDocumentCommentsLostEdit(ctx, ids, branchID, orgID, le))
+
+	// success, only on the named open comments of the branch that are not on
+	// deleted content.
+	require.NoError(t, db.UpdateDocumentCommentsLostEdit(t.Context(), ids, xid.New(), orgID, le))
+	assert.False(t, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit.Valid)
+
+	require.NoError(t, db.UpdateDocumentCommentsLostEdit(t.Context(), ids, branchID, orgID, le))
+	assert.Equal(t, le, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit)
+	assert.False(t, fetchStoredDocumentComment(t, db, comments[1].ID).LostEdit.Valid)
+	assert.False(t, fetchStoredDocumentComment(t, db, comments[2].ID).LostEdit.Valid)
+	assert.False(t, fetchStoredDocumentComment(t, db, comments[3].ID).LostEdit.Valid)
+
+	// the edit is read only while the comment is detached.
+	attached := comments[0]
+	attached.DetachedAt = null.Time{}
+
+	_, err := db.UpdateDocumentCommentDetachedAt(t.Context(), attached)
+	require.NoError(t, err)
+	assert.False(t, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit.Valid)
+
+	_, err = db.UpdateDocumentCommentDetachedAt(t.Context(), comments[0])
+	require.NoError(t, err)
+	assert.Equal(t, le, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit)
+
+	// a null edit clears it, even once the comment is resolved.
+	resolved := comments[0]
+	resolved.Resolved = true
+
+	_, err = db.UpdateDocumentCommentStatus(t.Context(), document.SystemActor(), resolved)
+	require.NoError(t, err)
+	assert.Equal(t, le, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit)
+
+	require.NoError(t, db.UpdateDocumentCommentsLostEdit(t.Context(), ids, branchID, orgID, null.Value[comment.LostEdit]{}))
+	assert.False(t, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit.Valid)
+}
+
 func Test_agent_UpdateDocumentCommentReply(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -815,20 +1052,21 @@ func Test_agent_UpdateDocumentCommentReply(t *testing.T) {
 				cancel()
 			}
 
-			rev, err := db.UpdateDocumentCommentReply(ctx, c.Reply)
+			err := db.UpdateDocumentCommentReply(ctx, c.Reply)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentReplyRevision(t.Context(), c.Reply.ID, c.Reply.OrganizationID)
-			require.NoError(t, err)
-			assert.Equal(t, newest, rev)
-
 			res, err := db.FetchDocumentCommentReply(t.Context(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Reply, res)
+
+			// the first text comes from the insert.
+			texts := fetchDocumentCommentReplyRevisionTexts(t, db, c.Reply.ID)
+			require.Len(t, texts, 2)
+			assert.Equal(t, c.Reply.Content, texts[1])
 		})
 	}
 }
@@ -1209,7 +1447,9 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 		Comments         []comment.Comment
 		Replies          []comment.Reply
 		Other            comment.Comment
-		Err              error
+		// Cleared counts the threads that were still listed.
+		Cleared int
+		Err     error
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -1221,9 +1461,16 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 			}
 		},
 		"Successful delete": func(t *testing.T, db *DB) tcase {
-			comments := prepDocumentComments(t, db, 2, nil)
-			replies := prepDocumentCommentReplies(t, db, 1, func(_ int, r *comment.Reply) {
-				r.CommentID = comments[0].ID
+			// the last two are deleted, and a reply keeps the first of them
+			// listed.
+			comments := prepDocumentComments(t, db, 4, func(i int, c *comment.Comment) {
+				if i > 1 {
+					c.Content = nil
+					c.DeletedAt = null.TimeFrom(c.CreatedAt)
+				}
+			})
+			replies := prepDocumentCommentReplies(t, db, 2, func(i int, r *comment.Reply) {
+				r.CommentID = comments[i*2].ID
 				r.OrganizationID = comments[0].OrganizationID
 			})
 
@@ -1231,6 +1478,7 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 				Comments: comments,
 				Replies:  replies,
 				Other:    prepDocumentComments(t, db, 1, nil)[0],
+				Cleared:  3,
 			}
 		},
 	}
@@ -1249,12 +1497,14 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 				cancel()
 			}
 
-			err := db.DeleteDocumentCommentsByBranchID(ctx, c.Comments[0].BranchID, c.Comments[0].OrganizationID)
+			cleared, err := db.DeleteDocumentCommentsByBranchID(ctx, c.Comments[0].BranchID, c.Comments[0].OrganizationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
+
+			assert.Equal(t, c.Cleared, cleared)
 
 			res, err := db.FetchDocumentCommentsByBranchID(t.Context(), c.Comments[0].BranchID, c.Comments[0].OrganizationID, false)
 			require.NoError(t, err)
@@ -1266,7 +1516,11 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 
 			for _, cmt := range c.Comments {
 				cmt.Content = nil
-				cmt.DeletedAt = deletedAt
+
+				if !cmt.DeletedAt.Valid {
+					cmt.DeletedAt = deletedAt
+				}
+
 				testutil.AssertFilterEqual(t, cmt, fetchStoredDocumentComment(t, db, cmt.ID))
 			}
 

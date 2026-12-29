@@ -410,15 +410,15 @@ type UpdateInput struct {
 	// Editors specifies who edited the content this update holds, with
 	// what they edited through: the editor, the assistant or an MCP
 	// client.
-	Editors []Editor `json:"editors"`
+	Editors []Actor `json:"editors"`
 
 	// Renamer specifies who changed the title in this update, if anyone
 	// did.
-	Renamer null.Value[Editor] `json:"renamer"`
+	Renamer null.Value[Actor] `json:"renamer"`
 
 	// IconChanger specifies who changed the icon in this update, if
 	// anyone did.
-	IconChanger null.Value[Editor] `json:"iconChanger"`
+	IconChanger null.Value[Actor] `json:"iconChanger"`
 
 	// RawContent is the raw content of the document, typically in
 	// a text format.
@@ -430,19 +430,6 @@ type UpdateInput struct {
 
 	// Branch is the target branch for the update (e.g. "main" or "feature-x").
 	Branch string `json:"branch"`
-}
-
-// Editor is someone whose edits an update holds.
-type Editor struct {
-	// UserID specifies the user, or the user an agent edited for.
-	UserID string `json:"userId"`
-
-	// Kind specifies what the edits came through: "user", "assistant"
-	// or "mcp".
-	Kind string `json:"kind"`
-
-	// ClientID specifies the OAuth client of an MCP editor.
-	ClientID null.String `json:"clientId"`
 }
 
 // BranchUpdateInput is the input for renaming a branch or changing its

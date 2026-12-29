@@ -390,10 +390,10 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 			ssr.Get("/maintainers", s.handlers.document.FetchDocumentMaintainers)
 			ssr.Delete("/", s.handlers.document.DeleteDocument)
 			ssr.Post("/duplicate", s.handlers.document.DuplicateDocument)
+			ssr.Get("/activity", s.handlers.activity.FetchDocumentActivity)
 			ssr.Route("/branches", func(sssr chi.Router) {
 				sssr.Get("/", s.handlers.document.FetchDocumentBranches)
 				sssr.Route("/{branchId}", func(ssssr chi.Router) {
-					ssssr.Get("/activity", s.handlers.activity.FetchDocumentActivity)
 					ssssr.Get("/history/{historyEntryId}", s.handlers.history.FetchDocumentHistoryEntry)
 					ssssr.Put("/review-approve", s.handlers.document.UpdateBranchReviewApproval)
 					ssssr.Get("/views", s.handlers.document.FetchDocumentBranchViews)

@@ -5,6 +5,7 @@ import {
 	createPendingCommentId,
 	deleteCommentFromEditor,
 	deletePendingCommentData,
+	getCommentAnchor,
 	isPendingCommentId,
 	pendingCommentBelongsToActiveUser,
 	trimCommentContent,
@@ -14,6 +15,10 @@ import {
 	FILE_BLOCK_NAME,
 	IMAGE_BLOCK_NAME,
 } from "../blocks/node-names"
+import { CommentMark } from "./comment-mark"
+import { DiffTextRemovedMark } from "../diff/diff-text-marks"
+import { NodeComment } from "./node-comment-extension"
+import { COMMENT_MARK_NAME, DIFF_TEXT_REMOVED_MARK_NAME } from "../mark-names"
 import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
 import {
 	commented,
@@ -224,6 +229,143 @@ describe("deleteCommentFromEditor", () => {
 
 		expect(commentShape(state().doc)).toEqual([["one", null]])
 		expect(dispatched[0]?.getMeta(DIFF_COMMENT_TX_META)).toBe(true)
+	})
+})
+
+describe("getCommentAnchor", () => {
+	const marks = [{ type: COMMENT_MARK_NAME, attrs: { commentId: "c1" } }]
+
+	const renamed: JSONContent[] = [
+		{
+			type: "text",
+			text: "Old",
+			marks: [{ type: DIFF_TEXT_REMOVED_MARK_NAME }],
+		},
+		{ type: "text", text: "New name" },
+	]
+
+	const removedMarks = [{ type: DIFF_TEXT_REMOVED_MARK_NAME }, ...marks]
+
+	const heading = (value: string, attrs = {}): JSONContent => ({
+		type: "heading",
+		attrs: { level: 1, ...attrs },
+		content: [{ type: "text", text: value }],
+	})
+
+	const commentedPara = (value: string): JSONContent => ({
+		type: "paragraph",
+		content: [{ type: "text", text: value, marks: marks }],
+	})
+
+	const quote = (attrs: object, ...content: JSONContent[]): JSONContent => ({
+		type: "blockquote",
+		attrs: attrs,
+		content: content,
+	})
+
+	it.for<{
+		name: string
+		input: JSONContent[]
+		expected: ReturnType<typeof getCommentAnchor>
+	}>([
+		{
+			name: "text under no heading",
+			input: [commentedPara("Lead"), heading("Setup")],
+			expected: { text: "Lead", blockType: null, section: null },
+		},
+		{
+			name: "text across blocks under a heading",
+			input: [
+				heading("Setup"),
+				quote({}, commentedPara("one"), commentedPara("two")),
+				heading("Usage"),
+			],
+			expected: { text: "one two", blockType: null, section: "Setup" },
+		},
+		{
+			name: "removed and added text in the diff view",
+			input: [
+				{
+					type: "paragraph",
+					content: [
+						{ type: "text", text: "Old", marks: removedMarks },
+						{ type: "text", text: "New", marks: marks },
+					],
+				},
+			],
+			expected: { text: "New", blockType: null, section: null },
+		},
+		{
+			name: "only removed text in the diff view",
+			input: [
+				{
+					type: "paragraph",
+					content: [{ type: "text", text: "Old", marks: removedMarks }],
+				},
+			],
+			expected: { text: "Old", blockType: null, section: null },
+		},
+		{
+			name: "text of a heading",
+			input: [
+				{
+					type: "heading",
+					attrs: { level: 1 },
+					content: [
+						{ type: "text", text: "Se", marks: marks },
+						{ type: "text", text: "tup" },
+					],
+				},
+			],
+			expected: { text: "Se", blockType: null, section: "Setup" },
+		},
+		{
+			name: "a block",
+			input: [
+				heading("Setup"),
+				quote({ nodeCommentId: "c1" }, para("one"), para("two")),
+				heading("Usage"),
+			],
+			expected: {
+				text: "one two",
+				blockType: "blockquote",
+				section: "Setup",
+			},
+		},
+		{
+			name: "a heading, which is not in its own section",
+			input: [para("Lead"), heading("Setup", { nodeCommentId: "c1" })],
+			expected: { text: "Setup", blockType: "heading", section: null },
+		},
+		{
+			name: "a changed block under a renamed heading in the diff view",
+			input: [
+				{ type: "heading", attrs: { level: 1 }, content: renamed },
+				quote({ nodeCommentId: "c1" }, para("one"), {
+					type: "paragraph",
+					content: renamed,
+				}),
+			],
+			expected: {
+				text: "one New name",
+				blockType: "blockquote",
+				section: "New name",
+			},
+		},
+		{
+			name: "nothing when the comment is not in the document",
+			input: [heading("Setup"), para("Lead")],
+			expected: undefined,
+		},
+	])("describes $name", ({ input, expected }, { expect }) => {
+		const page = getSchema([
+			...CommentExtensions,
+			CommentMark,
+			DiffTextRemovedMark,
+			NodeComment.configure({ types: ["heading", "blockquote"] }),
+		]).nodeFromJSON({ type: "doc", content: input })
+
+		expect(getCommentAnchor(page, "c1")).toEqual(expected)
 	})
 })
 

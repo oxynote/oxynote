@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -65,7 +64,7 @@ func prepAccessRules(t *testing.T, db *DB, documentID xid.ID, organizationID str
 
 	require.NoError(t, db.ReplaceDocumentRules(
 		t.Context(),
-		activity.SystemActor(),
+		document.SystemActor(),
 		access.Rules{
 			SourceDocumentID: documentID,
 			Everyone:         everyone,
@@ -80,27 +79,19 @@ func prepAccessRules(t *testing.T, db *DB, documentID xid.ID, organizationID str
 func fetchStoredEntries(t *testing.T, db *DB, organizationID string, documentID xid.ID, category activity.Category) []activity.Entry {
 	t.Helper()
 
-	q, args := db.selectDocumentActivityEntry(db.builder.Select(), organizationID).
-		Where(sq.Eq{
-			"document_activity_entries.fk_document_id": documentID,
-			"document_activity_entries.category":       category,
-		}).
-		OrderBy("document_activity_entries.created_at", "document_activity_entries.id").
-		MustSql()
-
-	entries := []activity.Entry{}
-	require.NoError(t, db.sql.Select(&entries, q, args...))
-
-	return entries
+	return selectStoredEntries(t, db, organizationID, sq.Eq{
+		"fk_document_id": documentID,
+		"category":       category,
+	})
 }
 
 // checkRecorded checks the access entry a change added to a document that
-// had n of them before. A nil md means the change added none.
-func checkRecorded(t *testing.T, db *DB, organizationID string, documentID xid.ID, n int, tp activity.Type, md activity.Metadata) {
+// had n of them before. A nil ac means the change added none.
+func checkRecorded(t *testing.T, db *DB, organizationID string, documentID xid.ID, n int, tp activity.Type, ac *activity.AccessChange) {
 	t.Helper()
 
 	entries := fetchStoredEntries(t, db, organizationID, documentID, activity.CategoryAccess)
-	if md == nil {
+	if ac == nil {
 		assert.Len(t, entries, n)
 
 		return
@@ -108,21 +99,36 @@ func checkRecorded(t *testing.T, db *DB, organizationID string, documentID xid.I
 
 	require.Len(t, entries, n+1)
 	assert.Equal(t, tp, entries[n].Type)
-	assert.Equal(t, activity.SystemActor(), entries[n].Actor)
-	assert.False(t, entries[n].BranchID.Valid)
+	assert.Equal(t, document.SystemActor(), entries[n].Actor)
+	assert.False(t, entries[n].Branch.Valid)
+	assert.Equal(t, ac, entries[n].Data)
+}
 
-	exp, err := json.Marshal(md)
-	require.NoError(t, err)
+// recordedGrant returns the grant as an entry saves it. A user's grant has
+// no name.
+func recordedGrant(g access.Grant, name string) activity.Grant {
+	rg := activity.Grant{
+		Subject: activity.SubjectRef{
+			Type: g.Subject.Type,
+			ID:   g.Subject.ID,
+			Name: null.NewString(name, name != ""),
+		},
+		Role:          g.Role,
+		Maintainer:    g.Maintainer,
+		MaintainerIDs: []string{},
+	}
 
-	act, err := json.Marshal(entries[n].Metadata)
-	require.NoError(t, err)
+	if opts, ok := g.Options.(access.GroupOptions); ok {
+		rg.MaintainerIDs = opts.MaintainerIDs
+	}
 
-	assert.JSONEq(t, string(exp), string(act))
+	return rg
 }
 
 // runWhileHeld runs run while hold's changes sit in an open transaction,
-// and commits them once run waits on a lock.
-func runWhileHeld(t *testing.T, db *DB, hold func(*testing.T, *sqlx.Tx), run func() error) error {
+// and commits them once run waits on a lock. The rest runs in between, while
+// run still waits.
+func runWhileHeld(t *testing.T, db *DB, hold func(*testing.T, *sqlx.Tx), run func() error, rest ...func(*testing.T, *sqlx.Tx)) error {
 	t.Helper()
 
 	// deferred first so it runs last: a failed step below rolls back
@@ -158,6 +164,10 @@ func runWhileHeld(t *testing.T, db *DB, hold func(*testing.T, *sqlx.Tx), run fun
 		return probeErr != nil || waiting > 0
 	}, 10*time.Second, 10*time.Millisecond)
 	require.NoError(t, probeErr)
+
+	for _, fn := range rest {
+		fn(t, tx)
+	}
 
 	require.NoError(t, tx.Commit())
 	supv.Wait()
@@ -472,7 +482,7 @@ func Test_agent_FetchDocumentRules(t *testing.T) {
 				userGrant(users[0], access.RoleAdmin, true),
 				groupGrant(g.ID, access.RoleEditor, true),
 			)
-			require.NoError(t, db.DeleteAccessGroup(t.Context(), activity.SystemActor(), g.ID, org))
+			require.NoError(t, db.DeleteAccessGroup(t.Context(), document.SystemActor(), g.ID, org))
 
 			return tcase{
 				DocumentID:     docs[0].ID,
@@ -1053,9 +1063,9 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 		Inp              access.RulesInput
 		Hold             func(*testing.T, *sqlx.Tx)
 		Result           access.Rules
-		// Recorded is the metadata of the entry the replacement adds. Nil
+		// Recorded is the data of the entry the replacement adds. Nil
 		// means it adds none.
-		Recorded activity.Metadata
+		Recorded *activity.AccessChange
 		Err      error
 	}
 
@@ -1271,21 +1281,18 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 						groupGrant(g.ID, access.RoleEditor, true),
 					},
 				},
-				Recorded: activity.Metadata{
-					activity.MetaKeyEveryone: activity.Metadata{
-						activity.MetaKeyFrom: access.RoleViewer,
-						activity.MetaKeyTo:   access.RoleHidden,
+				Recorded: &activity.AccessChange{
+					Everyone: null.ValueFrom(activity.EveryoneChange{
+						From: null.ValueFrom(access.RoleViewer),
+						To:   null.ValueFrom(access.RoleHidden),
+					}),
+					Added: []activity.Grant{
+						recordedGrant(userGrant(users[1], access.RoleAdmin, false), ""),
+						recordedGrant(listedGrant(team.ID, access.RoleEditor, users[1]), "Team"),
+						recordedGrant(groupGrant(g.ID, access.RoleEditor, true), "Writers"),
 					},
-					activity.MetaKeyAdded: []access.Grant{
-						userGrant(users[1], access.RoleAdmin, false),
-						listedGrant(team.ID, access.RoleEditor, users[1]),
-						groupGrant(g.ID, access.RoleEditor, true),
-					},
-					activity.MetaKeyRemoved: []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
-					activity.MetaKeyGroupNames: map[string]string{
-						g.ID.String():    "Writers",
-						team.ID.String(): "Team",
-					},
+					Removed: []activity.Grant{recordedGrant(userGrant(users[0], access.RoleAdmin, true), "")},
+					Changed: []activity.GrantChange{},
 				},
 			}
 		},
@@ -1309,7 +1316,7 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 			replace := func() error {
 				return db.ReplaceDocumentRules(
 					ctx,
-					activity.SystemActor(),
+					document.SystemActor(),
 					access.Rules{
 						SourceDocumentID: c.DocumentID,
 						Everyone:         c.Inp.Everyone,
@@ -1335,6 +1342,29 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 			checkRecorded(t, db, c.OrganizationID, c.DocumentID, n, activity.TypeAccessRulesChanged, c.Recorded)
 		})
 	}
+}
+
+func Test_agent_CreateDocumentRules(t *testing.T) {
+	db := prepTempDB(t)
+	org, users := prepAccessGroupOrganization(t, db, 1)
+	doc := prepAccessChain(t, db, org, 1)[0]
+
+	// error
+	rules := access.Rules{
+		SourceDocumentID: doc.ID,
+		Everyone:         access.RoleHidden,
+		Grants:           []access.Grant{userGrant("unknown", access.RoleAdmin, true)},
+	}
+	require.Error(t, db.CreateDocumentRules(t.Context(), rules, org))
+
+	// success, without an activity entry.
+	rules.Grants = []access.Grant{userGrant(users[0], access.RoleAdmin, true)}
+	require.NoError(t, db.CreateDocumentRules(t.Context(), rules, org))
+
+	res, err := db.FetchDocumentRules(t.Context(), doc.ID, org)
+	require.NoError(t, err)
+	assert.Equal(t, rules, res)
+	assert.Empty(t, fetchStoredEntries(t, db, org, doc.ID, activity.CategoryAccess))
 }
 
 func Test_agent_CopyDocumentRules(t *testing.T) {
@@ -1524,9 +1554,9 @@ func Test_agent_ClearDocumentRules(t *testing.T) {
 		DocumentID       xid.ID
 		OrganizationID   string
 		Result           access.Rules
-		// Recorded is the metadata of the entry the clear adds. Nil means
+		// Recorded is the data of the entry the clear adds. Nil means
 		// it adds none.
-		Recorded activity.Metadata
+		Recorded *activity.AccessChange
 		Err      error
 	}
 
@@ -1612,16 +1642,17 @@ func Test_agent_ClearDocumentRules(t *testing.T) {
 					Everyone:         access.RoleViewer,
 					Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
 				},
-				Recorded: activity.Metadata{
-					activity.MetaKeyEveryone: activity.Metadata{
-						activity.MetaKeyFrom: access.RoleHidden,
-						activity.MetaKeyTo:   "",
+				Recorded: &activity.AccessChange{
+					Everyone: null.ValueFrom(activity.EveryoneChange{
+						From: null.ValueFrom(access.RoleHidden),
+						To:   null.Value[access.Role]{},
+					}),
+					Added: []activity.Grant{},
+					Removed: []activity.Grant{
+						recordedGrant(userGrant(users[1], access.RoleAdmin, true), ""),
+						recordedGrant(groupGrant(g.ID, access.RoleViewer, false), "Writers"),
 					},
-					activity.MetaKeyRemoved: []access.Grant{
-						userGrant(users[1], access.RoleAdmin, true),
-						groupGrant(g.ID, access.RoleViewer, false),
-					},
-					activity.MetaKeyGroupNames: map[string]string{g.ID.String(): "Writers"},
+					Changed: []activity.GrantChange{},
 				},
 			}
 		},
@@ -1643,7 +1674,7 @@ func Test_agent_ClearDocumentRules(t *testing.T) {
 
 			n := len(fetchStoredEntries(t, db, c.OrganizationID, c.DocumentID, activity.CategoryAccess))
 
-			err := db.ClearDocumentRules(ctx, activity.SystemActor(), c.DocumentID, c.OrganizationID)
+			err := db.ClearDocumentRules(ctx, document.SystemActor(), c.DocumentID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			res, err := db.FetchDocumentRules(t.Context(), c.DocumentID, documentOrganization(t, db, c.DocumentID))
@@ -1663,9 +1694,9 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 		Result           access.Departure
 		Err              error
 		Check            func(*testing.T, *DB)
-		// Recorded holds the metadata of the entry the leave adds to each
+		// Recorded holds the data of the entry the leave adds to each
 		// document. Nil means it adds none.
-		Recorded map[xid.ID]activity.Metadata
+		Recorded map[xid.ID]*activity.AccessChange
 	}
 
 	sorted := func(ids ...xid.ID) []xid.ID {
@@ -1714,10 +1745,11 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 				OrganizationID: org,
 				UserID:         users[1],
 				Result:         none,
-				Recorded: map[xid.ID]activity.Metadata{
+				Recorded: map[xid.ID]*activity.AccessChange{
 					docs[0].ID: {
-						activity.MetaKeyRemoved:    []access.Grant{userGrant(users[1], access.RoleEditor, false)},
-						activity.MetaKeyGroupNames: map[string]string{g.ID.String(): "Readers"},
+						Added:   []activity.Grant{},
+						Removed: []activity.Grant{recordedGrant(userGrant(users[1], access.RoleEditor, false), "")},
+						Changed: []activity.GrantChange{},
 					},
 				},
 				Check: func(t *testing.T, db *DB) {
@@ -1798,18 +1830,21 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 					NoMaintainerIDs: sorted(docs[0].ID, docs[2].ID, docs[5].ID),
 					NoAdminIDs:      sorted(docs[1].ID, docs[4].ID),
 				},
-				Recorded: map[xid.ID]activity.Metadata{
+				Recorded: map[xid.ID]*activity.AccessChange{
 					docs[0].ID: {
-						activity.MetaKeyRemoved: []access.Grant{userGrant(users[0], access.RoleEditor, true)},
+						Added:   []activity.Grant{},
+						Removed: []activity.Grant{recordedGrant(userGrant(users[0], access.RoleEditor, true), "")},
+						Changed: []activity.GrantChange{},
 					},
 					// a group the member leaves keeps its grant.
 					docs[3].ID: nil,
 					docs[5].ID: {
-						activity.MetaKeyChanged: []activity.Metadata{{
-							activity.MetaKeyFrom: listedGrant(team.ID, access.RoleEditor, users[0]),
-							activity.MetaKeyTo:   groupGrant(team.ID, access.RoleEditor, false),
+						Added:   []activity.Grant{},
+						Removed: []activity.Grant{},
+						Changed: []activity.GrantChange{{
+							From: recordedGrant(listedGrant(team.ID, access.RoleEditor, users[0]), "Team"),
+							To:   recordedGrant(groupGrant(team.ID, access.RoleEditor, false), "Team"),
 						}},
-						activity.MetaKeyGroupNames: map[string]string{team.ID.String(): "Team"},
 					},
 				},
 				Check: func(t *testing.T, db *DB) {
@@ -1861,7 +1896,7 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 					NoMaintainerIDs: []xid.ID{doc.ID},
 					NoAdminIDs:      []xid.ID{doc.ID},
 				},
-				Recorded: map[xid.ID]activity.Metadata{doc.ID: nil},
+				Recorded: map[xid.ID]*activity.AccessChange{doc.ID: nil},
 			}
 		},
 	}
@@ -1890,7 +1925,7 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 			leave := func() error {
 				var err error
 
-				res, err = db.DeleteMemberAccess(ctx, activity.SystemActor(), c.OrganizationID, c.UserID)
+				res, err = db.DeleteMemberAccess(ctx, document.SystemActor(), c.OrganizationID, c.UserID)
 
 				return err
 			}
@@ -2121,9 +2156,9 @@ func Test_agent_insertRulesChanges(t *testing.T) {
 		DocumentID       xid.ID
 		// Change changes the rules between the two reads.
 		Change func(*testing.T, *sqlx.Tx)
-		// Recorded is the metadata of the entry the call adds. Nil means
+		// Recorded is the data of the entry the call adds. Nil means
 		// it adds none.
-		Recorded activity.Metadata
+		Recorded *activity.AccessChange
 		Err      error
 	}
 
@@ -2165,9 +2200,10 @@ func Test_agent_insertRulesChanges(t *testing.T) {
 					_, err := tx.Exec("DELETE FROM access_groups WHERE id = $1", g.ID)
 					require.NoError(t, err)
 				},
-				Recorded: activity.Metadata{
-					activity.MetaKeyRemoved:    []access.Grant{groupGrant(g.ID, access.RoleEditor, false)},
-					activity.MetaKeyGroupNames: map[string]string{g.ID.String(): "Writers"},
+				Recorded: &activity.AccessChange{
+					Added:   []activity.Grant{},
+					Removed: []activity.Grant{recordedGrant(groupGrant(g.ID, access.RoleEditor, false), "Writers")},
+					Changed: []activity.GrantChange{},
 				},
 			}
 		},
@@ -2199,7 +2235,7 @@ func Test_agent_insertRulesChanges(t *testing.T) {
 				cancel()
 			}
 
-			err = db.insertRulesChanges(ctx, tx, activity.SystemActor(), c.OrganizationID, before)
+			err = db.insertRulesChanges(ctx, tx, document.SystemActor(), c.OrganizationID, before)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

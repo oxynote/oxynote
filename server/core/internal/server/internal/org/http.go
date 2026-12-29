@@ -15,7 +15,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/manager"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
@@ -138,7 +137,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err = manager.InsertDocument(r.Context(), tx, h.searchQueue, activity.UserActor(members[0]), doc); err != nil {
+	if err = manager.InsertDocument(r.Context(), tx, h.searchQueue, document.UserActor(members[0]), doc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -163,7 +162,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	if err = tx.AssignBranchTag(r.Context(), activity.UserActor(members[0]), doc, productionID); err != nil {
+	if err = tx.AssignBranchTag(r.Context(), document.UserActor(members[0]), doc, productionID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -387,7 +386,7 @@ func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	departure, err := h.db.DeleteMemberAccess(r.Context(), activity.SystemActor(), id, userID)
+	departure, err := h.db.DeleteMemberAccess(r.Context(), document.SystemActor(), id, userID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -568,7 +567,7 @@ type AccessDBAgent interface {
 	// DeleteMemberAccess should delete a member's grants and group
 	// memberships, and return the documents whose maintainers or admins
 	// this changed.
-	DeleteMemberAccess(ctx context.Context, actor activity.Actor, organizationID, userID string) (access.Departure, error)
+	DeleteMemberAccess(ctx context.Context, actor document.Actor, organizationID, userID string) (access.Departure, error)
 
 	// FetchDocument should retrieve a document on the named branch.
 	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*document.Document, error)
@@ -594,7 +593,7 @@ type SeedDBAgent interface {
 
 	// AssignBranchTag should make a document's branch carry a tag and record
 	// the change.
-	AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 
 	// CreateVariableGroup should store a new group at the end of its
 	// organization's groups.

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -65,7 +64,7 @@ func Test_Client_Apply(t *testing.T) {
 
 	cc := map[string]struct {
 		Ops            []Operation
-		Actor          activity.Actor
+		Actor          document.Actor
 		System         bool
 		BaseURL        string
 		CloseEarly     bool
@@ -84,7 +83,7 @@ func Test_Client_Apply(t *testing.T) {
 				Append(paragraph()),
 				Delete("uid-1"),
 			},
-			Actor:          activity.UserActor("user-1"),
+			Actor:          document.UserActor("user-1"),
 			ExpectedActor:  `{"kind":"user","userId":"user-1","clientId":null}`,
 			StatusCode:     200,
 			ResponseBody:   `{"errors": []}`,
@@ -98,7 +97,7 @@ func Test_Client_Apply(t *testing.T) {
 			Ops: []Operation{
 				Append(paragraph()),
 			},
-			Actor:          activity.SystemActor(),
+			Actor:          document.SystemActor(),
 			ExpectedActor:  `{"kind":"system","userId":null,"clientId":null}`,
 			System:         true,
 			StatusCode:     200,
@@ -111,7 +110,7 @@ func Test_Client_Apply(t *testing.T) {
 			Ops: []Operation{
 				Append(paragraph()),
 			},
-			Actor:          activity.MCPActor("user-1", "client-1"),
+			Actor:          document.MCPActor("user-1", "client-1"),
 			ExpectedActor:  `{"kind":"mcp","userId":"user-1","clientId":"client-1"}`,
 			StatusCode:     200,
 			ResponseBody:   `{"errors": []}`,

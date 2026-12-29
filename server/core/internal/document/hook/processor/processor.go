@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
@@ -138,6 +139,18 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	*s = data
 
 	return nil
+}
+
+// Equal reports whether both settings hold the same JSON. The order of the
+// keys and the spaces between them do not matter.
+func (s Settings) Equal(o Settings) bool {
+	var a, b any
+
+	if json.Unmarshal(s, &a) != nil || json.Unmarshal(o, &b) != nil {
+		return false
+	}
+
+	return reflect.DeepEqual(a, b)
 }
 
 // Value transforms settings into a database entry.

@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/rs/xid"
 )
@@ -26,13 +26,10 @@ var _ Tx = &TxMock{}
 //			CommitFunc: func() error {
 //				panic("mock out the Commit method")
 //			},
-//			DeleteDocumentHookFunc: func(ctx context.Context, id xid.ID) error {
+//			DeleteDocumentHookFunc: func(ctx context.Context, actor document.Actor, hk hook.Hook) error {
 //				panic("mock out the DeleteDocumentHook method")
 //			},
-//			InsertDocumentActivityEntriesFunc: func(ctx context.Context, entries ...activity.Entry) error {
-//				panic("mock out the InsertDocumentActivityEntries method")
-//			},
-//			InsertDocumentHookFunc: func(ctx context.Context, hk hook.Hook) error {
+//			InsertDocumentHookFunc: func(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error {
 //				panic("mock out the InsertDocumentHook method")
 //			},
 //			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
@@ -41,7 +38,7 @@ var _ Tx = &TxMock{}
 //			RollbackFunc: func() error {
 //				panic("mock out the Rollback method")
 //			},
-//			UpdateDocumentHookFunc: func(ctx context.Context, hk hook.Hook) error {
+//			UpdateDocumentHookFunc: func(ctx context.Context, actor document.Actor, before hook.Hook, after hook.Hook, summary any) error {
 //				panic("mock out the UpdateDocumentHook method")
 //			},
 //		}
@@ -55,13 +52,10 @@ type TxMock struct {
 	CommitFunc func() error
 
 	// DeleteDocumentHookFunc mocks the DeleteDocumentHook method.
-	DeleteDocumentHookFunc func(ctx context.Context, id xid.ID) error
-
-	// InsertDocumentActivityEntriesFunc mocks the InsertDocumentActivityEntries method.
-	InsertDocumentActivityEntriesFunc func(ctx context.Context, entries ...activity.Entry) error
+	DeleteDocumentHookFunc func(ctx context.Context, actor document.Actor, hk hook.Hook) error
 
 	// InsertDocumentHookFunc mocks the InsertDocumentHook method.
-	InsertDocumentHookFunc func(ctx context.Context, hk hook.Hook) error
+	InsertDocumentHookFunc func(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error
 
 	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
 	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
@@ -70,7 +64,7 @@ type TxMock struct {
 	RollbackFunc func() error
 
 	// UpdateDocumentHookFunc mocks the UpdateDocumentHook method.
-	UpdateDocumentHookFunc func(ctx context.Context, hk hook.Hook) error
+	UpdateDocumentHookFunc func(ctx context.Context, actor document.Actor, before hook.Hook, after hook.Hook, summary any) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -81,22 +75,21 @@ type TxMock struct {
 		DeleteDocumentHook []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
-		}
-		// InsertDocumentActivityEntries holds details about calls to the InsertDocumentActivityEntries method.
-		InsertDocumentActivityEntries []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Entries is the entries argument value.
-			Entries []activity.Entry
+			// Actor is the actor argument value.
+			Actor document.Actor
+			// Hk is the hk argument value.
+			Hk hook.Hook
 		}
 		// InsertDocumentHook holds details about calls to the InsertDocumentHook method.
 		InsertDocumentHook []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor document.Actor
 			// Hk is the hk argument value.
 			Hk hook.Hook
+			// Summary is the summary argument value.
+			Summary any
 		}
 		// RecordDocumentBranchHistoryEntry holds details about calls to the RecordDocumentBranchHistoryEntry method.
 		RecordDocumentBranchHistoryEntry []struct {
@@ -118,13 +111,18 @@ type TxMock struct {
 		UpdateDocumentHook []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// Hk is the hk argument value.
-			Hk hook.Hook
+			// Actor is the actor argument value.
+			Actor document.Actor
+			// Before is the before argument value.
+			Before hook.Hook
+			// After is the after argument value.
+			After hook.Hook
+			// Summary is the summary argument value.
+			Summary any
 		}
 	}
 	lockCommit                           sync.RWMutex
 	lockDeleteDocumentHook               sync.RWMutex
-	lockInsertDocumentActivityEntries    sync.RWMutex
 	lockInsertDocumentHook               sync.RWMutex
 	lockRecordDocumentBranchHistoryEntry sync.RWMutex
 	lockRollback                         sync.RWMutex
@@ -162,13 +160,15 @@ func (mock *TxMock) CommitCalls() []struct {
 }
 
 // DeleteDocumentHook calls DeleteDocumentHookFunc.
-func (mock *TxMock) DeleteDocumentHook(ctx context.Context, id xid.ID) error {
+func (mock *TxMock) DeleteDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook) error {
 	callInfo := struct {
-		Ctx context.Context
-		ID  xid.ID
+		Ctx   context.Context
+		Actor document.Actor
+		Hk    hook.Hook
 	}{
-		Ctx: ctx,
-		ID:  id,
+		Ctx:   ctx,
+		Actor: actor,
+		Hk:    hk,
 	}
 	mock.lockDeleteDocumentHook.Lock()
 	mock.calls.DeleteDocumentHook = append(mock.calls.DeleteDocumentHook, callInfo)
@@ -179,7 +179,7 @@ func (mock *TxMock) DeleteDocumentHook(ctx context.Context, id xid.ID) error {
 		)
 		return errOut
 	}
-	return mock.DeleteDocumentHookFunc(ctx, id)
+	return mock.DeleteDocumentHookFunc(ctx, actor, hk)
 }
 
 // DeleteDocumentHookCalls gets all the calls that were made to DeleteDocumentHook.
@@ -187,12 +187,14 @@ func (mock *TxMock) DeleteDocumentHook(ctx context.Context, id xid.ID) error {
 //
 //	len(mockedTx.DeleteDocumentHookCalls())
 func (mock *TxMock) DeleteDocumentHookCalls() []struct {
-	Ctx context.Context
-	ID  xid.ID
+	Ctx   context.Context
+	Actor document.Actor
+	Hk    hook.Hook
 } {
 	var calls []struct {
-		Ctx context.Context
-		ID  xid.ID
+		Ctx   context.Context
+		Actor document.Actor
+		Hk    hook.Hook
 	}
 	mock.lockDeleteDocumentHook.RLock()
 	calls = mock.calls.DeleteDocumentHook
@@ -200,53 +202,18 @@ func (mock *TxMock) DeleteDocumentHookCalls() []struct {
 	return calls
 }
 
-// InsertDocumentActivityEntries calls InsertDocumentActivityEntriesFunc.
-func (mock *TxMock) InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error {
+// InsertDocumentHook calls InsertDocumentHookFunc.
+func (mock *TxMock) InsertDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error {
 	callInfo := struct {
 		Ctx     context.Context
-		Entries []activity.Entry
+		Actor   document.Actor
+		Hk      hook.Hook
+		Summary any
 	}{
 		Ctx:     ctx,
-		Entries: entries,
-	}
-	mock.lockInsertDocumentActivityEntries.Lock()
-	mock.calls.InsertDocumentActivityEntries = append(mock.calls.InsertDocumentActivityEntries, callInfo)
-	mock.lockInsertDocumentActivityEntries.Unlock()
-	if mock.InsertDocumentActivityEntriesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.InsertDocumentActivityEntriesFunc(ctx, entries...)
-}
-
-// InsertDocumentActivityEntriesCalls gets all the calls that were made to InsertDocumentActivityEntries.
-// Check the length with:
-//
-//	len(mockedTx.InsertDocumentActivityEntriesCalls())
-func (mock *TxMock) InsertDocumentActivityEntriesCalls() []struct {
-	Ctx     context.Context
-	Entries []activity.Entry
-} {
-	var calls []struct {
-		Ctx     context.Context
-		Entries []activity.Entry
-	}
-	mock.lockInsertDocumentActivityEntries.RLock()
-	calls = mock.calls.InsertDocumentActivityEntries
-	mock.lockInsertDocumentActivityEntries.RUnlock()
-	return calls
-}
-
-// InsertDocumentHook calls InsertDocumentHookFunc.
-func (mock *TxMock) InsertDocumentHook(ctx context.Context, hk hook.Hook) error {
-	callInfo := struct {
-		Ctx context.Context
-		Hk  hook.Hook
-	}{
-		Ctx: ctx,
-		Hk:  hk,
+		Actor:   actor,
+		Hk:      hk,
+		Summary: summary,
 	}
 	mock.lockInsertDocumentHook.Lock()
 	mock.calls.InsertDocumentHook = append(mock.calls.InsertDocumentHook, callInfo)
@@ -257,7 +224,7 @@ func (mock *TxMock) InsertDocumentHook(ctx context.Context, hk hook.Hook) error 
 		)
 		return errOut
 	}
-	return mock.InsertDocumentHookFunc(ctx, hk)
+	return mock.InsertDocumentHookFunc(ctx, actor, hk, summary)
 }
 
 // InsertDocumentHookCalls gets all the calls that were made to InsertDocumentHook.
@@ -265,12 +232,16 @@ func (mock *TxMock) InsertDocumentHook(ctx context.Context, hk hook.Hook) error 
 //
 //	len(mockedTx.InsertDocumentHookCalls())
 func (mock *TxMock) InsertDocumentHookCalls() []struct {
-	Ctx context.Context
-	Hk  hook.Hook
+	Ctx     context.Context
+	Actor   document.Actor
+	Hk      hook.Hook
+	Summary any
 } {
 	var calls []struct {
-		Ctx context.Context
-		Hk  hook.Hook
+		Ctx     context.Context
+		Actor   document.Actor
+		Hk      hook.Hook
+		Summary any
 	}
 	mock.lockInsertDocumentHook.RLock()
 	calls = mock.calls.InsertDocumentHook
@@ -361,13 +332,19 @@ func (mock *TxMock) RollbackCalls() []struct {
 }
 
 // UpdateDocumentHook calls UpdateDocumentHookFunc.
-func (mock *TxMock) UpdateDocumentHook(ctx context.Context, hk hook.Hook) error {
+func (mock *TxMock) UpdateDocumentHook(ctx context.Context, actor document.Actor, before hook.Hook, after hook.Hook, summary any) error {
 	callInfo := struct {
-		Ctx context.Context
-		Hk  hook.Hook
+		Ctx     context.Context
+		Actor   document.Actor
+		Before  hook.Hook
+		After   hook.Hook
+		Summary any
 	}{
-		Ctx: ctx,
-		Hk:  hk,
+		Ctx:     ctx,
+		Actor:   actor,
+		Before:  before,
+		After:   after,
+		Summary: summary,
 	}
 	mock.lockUpdateDocumentHook.Lock()
 	mock.calls.UpdateDocumentHook = append(mock.calls.UpdateDocumentHook, callInfo)
@@ -378,7 +355,7 @@ func (mock *TxMock) UpdateDocumentHook(ctx context.Context, hk hook.Hook) error 
 		)
 		return errOut
 	}
-	return mock.UpdateDocumentHookFunc(ctx, hk)
+	return mock.UpdateDocumentHookFunc(ctx, actor, before, after, summary)
 }
 
 // UpdateDocumentHookCalls gets all the calls that were made to UpdateDocumentHook.
@@ -386,12 +363,18 @@ func (mock *TxMock) UpdateDocumentHook(ctx context.Context, hk hook.Hook) error 
 //
 //	len(mockedTx.UpdateDocumentHookCalls())
 func (mock *TxMock) UpdateDocumentHookCalls() []struct {
-	Ctx context.Context
-	Hk  hook.Hook
+	Ctx     context.Context
+	Actor   document.Actor
+	Before  hook.Hook
+	After   hook.Hook
+	Summary any
 } {
 	var calls []struct {
-		Ctx context.Context
-		Hk  hook.Hook
+		Ctx     context.Context
+		Actor   document.Actor
+		Before  hook.Hook
+		After   hook.Hook
+		Summary any
 	}
 	mock.lockUpdateDocumentHook.RLock()
 	calls = mock.calls.UpdateDocumentHook

@@ -8,7 +8,6 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -293,7 +292,7 @@ func (h *Handler) AssignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.AssignBranchTag(r.Context(), activity.UserActor(session.UserID), *doc, inp.TagID); err != nil {
+	if err = h.db.AssignBranchTag(r.Context(), documentCore.UserActor(session.UserID), *doc, inp.TagID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -337,7 +336,7 @@ func (h *Handler) UnassignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.UnassignBranchTag(r.Context(), activity.UserActor(session.UserID), *doc, tagID); err != nil {
+	if err = h.db.UnassignBranchTag(r.Context(), documentCore.UserActor(session.UserID), *doc, tagID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -419,12 +418,12 @@ type BranchTagDB interface {
 	// AssignBranchTag should make a document's branch carry a tag and record
 	// the change. Assigning a tag the branch already carries should change
 	// nothing.
-	AssignBranchTag(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error
+	AssignBranchTag(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error
 
 	// UnassignBranchTag should stop a document's branch carrying a tag and
 	// record the change. Removing a tag the branch does not carry should
 	// change nothing.
-	UnassignBranchTag(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error
+	UnassignBranchTag(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error
 
 	// FetchDocumentBranch should fetch a document joined against one of its
 	// own branches.

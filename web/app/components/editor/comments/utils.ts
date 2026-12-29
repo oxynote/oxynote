@@ -24,9 +24,10 @@ import Strike from "@tiptap/extension-strike"
 import { CodeBlock } from "../blocks/code-block"
 import { deletePendingCommentMarks } from "./comment-mark"
 import { deletePendingNodeComments } from "./node-comment-extension"
-import { COMMENT_MARK_NAME } from "../mark-names"
+import { COMMENT_MARK_NAME, DIFF_TEXT_REMOVED_MARK_NAME } from "../mark-names"
 import { LinkMark } from "../link/link-mark"
 import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
+import type { DocumentCommentAnchor } from "~/utils/api/comment"
 
 const PENDING_COMMENT_ID = "pending"
 
@@ -156,6 +157,78 @@ export function deleteCommentFromEditor(
 
 		view.dispatch(tr)
 	}
+}
+
+// getCommentAnchor describes the text or the block that carries the comment.
+export function getCommentAnchor(
+	doc: PMNode,
+	commentId: string,
+): DocumentCommentAnchor | undefined {
+	let section: string | null = null
+	let block: PMNode | undefined
+	let from = -1
+	let to = -1
+
+	doc.descendants((node, pos) => {
+		if (block) {
+			return false
+		}
+
+		if (node.attrs.nodeCommentId === commentId) {
+			block = node
+			return false
+		}
+
+		const marked = node.marks.some(
+			(mark) =>
+				mark.type.name === COMMENT_MARK_NAME &&
+				mark.attrs.commentId === commentId,
+		)
+		if (marked) {
+			from = from === -1 ? pos : from
+			to = pos + node.nodeSize
+		} else if (node.type.name === Heading.name && from === -1) {
+			section = currentText(node)
+		}
+	})
+
+	if (block) {
+		return {
+			text: currentText(block),
+			blockType: block.type.name,
+			section,
+		}
+	}
+
+	if (from === -1) {
+		return undefined
+	}
+
+	// a comment on only removed text has no current text to show.
+	const text = currentText(doc.cut(from, to)) || doc.textBetween(from, to, " ")
+
+	return { text, blockType: null, section }
+}
+
+// currentText returns the text of a block and the blocks inside it, without
+// the words the diff view shows as removed.
+function currentText(block: PMNode): string {
+	let text = ""
+
+	block.descendants((node) => {
+		if (node.isTextblock && text) {
+			text += " "
+		}
+
+		const removed = node.marks.some(
+			(mark) => mark.type.name === DIFF_TEXT_REMOVED_MARK_NAME,
+		)
+		if (!removed) {
+			text += node.text ?? ""
+		}
+	})
+
+	return text
 }
 
 // trimCommentContent cuts whitespace and empty blocks off both ends of a

@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/rs/xid"
 )
 
@@ -22,7 +22,7 @@ var _ Applier = &ApplierMock{}
 //
 //		// make and configure a mocked Applier
 //		mockedApplier := &ApplierMock{
-//			ApplyFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error) {
+//			ApplyFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor document.Actor, system bool) (edit.Result, error) {
 //				panic("mock out the Apply method")
 //			},
 //		}
@@ -33,7 +33,7 @@ var _ Applier = &ApplierMock{}
 //	}
 type ApplierMock struct {
 	// ApplyFunc mocks the Apply method.
-	ApplyFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
+	ApplyFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor document.Actor, system bool) (edit.Result, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -48,7 +48,7 @@ type ApplierMock struct {
 			// Ops is the ops argument value.
 			Ops []edit.Operation
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// System is the system argument value.
 			System bool
 		}
@@ -57,13 +57,13 @@ type ApplierMock struct {
 }
 
 // Apply calls ApplyFunc.
-func (mock *ApplierMock) Apply(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error) {
+func (mock *ApplierMock) Apply(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor document.Actor, system bool) (edit.Result, error) {
 	callInfo := struct {
 		Ctx        context.Context
 		DocumentID xid.ID
 		BranchID   xid.ID
 		Ops        []edit.Operation
-		Actor      activity.Actor
+		Actor      document.Actor
 		System     bool
 	}{
 		Ctx:        ctx,
@@ -95,7 +95,7 @@ func (mock *ApplierMock) ApplyCalls() []struct {
 	DocumentID xid.ID
 	BranchID   xid.ID
 	Ops        []edit.Operation
-	Actor      activity.Actor
+	Actor      document.Actor
 	System     bool
 } {
 	var calls []struct {
@@ -103,7 +103,7 @@ func (mock *ApplierMock) ApplyCalls() []struct {
 		DocumentID xid.ID
 		BranchID   xid.ID
 		Ops        []edit.Operation
-		Actor      activity.Actor
+		Actor      document.Actor
 		System     bool
 	}
 	mock.lockApply.RLock()

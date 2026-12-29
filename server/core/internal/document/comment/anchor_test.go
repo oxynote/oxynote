@@ -2,13 +2,17 @@ package comment
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // stubParagraph builds a paragraph with one text.
@@ -231,6 +235,228 @@ func Test_textAnchor_attached(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, textAnchor{NodeUID: "p1"}.attached(c.Branch, c.Base))
+		})
+	}
+}
+
+func Test_FindAnchor(t *testing.T) {
+	id := xid.New()
+	mark := stubCommentMark(id)
+	heading := func(text string) document.Block {
+		b := stubParagraph("h", text)
+		b.Type = document.BlockNodeHeading
+
+		return b
+	}
+
+	cc := map[string]struct {
+		Content []document.Block
+		Result  Anchor
+		Found   bool
+	}{
+		"No place": {
+			Content: []document.Block{heading("Intro"), stubParagraph("p1", "text", stubCommentMark(xid.New()))},
+		},
+		"Text under the closest heading": {
+			Content: []document.Block{
+				heading("Intro"),
+				heading("Setup"),
+				stubParagraph("p1", "text", mark),
+				heading("Usage"),
+			},
+			Result: Anchor{Text: "text", Section: null.StringFrom("Setup")},
+			Found:  true,
+		},
+		"Text over two blocks": {
+			Content: []document.Block{
+				stubParagraph("p1", "one", mark),
+				heading("Between"),
+				stubParagraph("p2", "two", mark),
+			},
+			Result: Anchor{Text: "one two"},
+			Found:  true,
+		},
+		"Text split by another mark": {
+			Content: []document.Block{{
+				Type: document.BlockNodeParagraph,
+				Content: []document.Block{
+					{Type: document.BlockNodeText, Text: "not "},
+					{Type: document.BlockNodeText, Text: "bo", Marks: []document.Mark{mark}},
+					{Type: document.BlockNodeText, Text: "ld", Marks: []document.Mark{mark, {Type: "bold"}}},
+				},
+			}},
+			Result: Anchor{Text: "bold"},
+			Found:  true,
+		},
+		"Text added inside the commented text": {
+			Content: []document.Block{{
+				Type: document.BlockNodeParagraph,
+				Content: []document.Block{
+					{Type: document.BlockNodeText, Text: "say "},
+					{Type: document.BlockNodeText, Text: "hello", Marks: []document.Mark{mark}},
+					{Type: document.BlockNodeText, Text: " big "},
+					{Type: document.BlockNodeText, Text: "world", Marks: []document.Mark{mark}},
+					{Type: document.BlockNodeText, Text: " again"},
+				},
+			}},
+			Result: Anchor{Text: "hello big world"},
+			Found:  true,
+		},
+		"Block": {
+			Content: []document.Block{
+				heading("Intro"),
+				{
+					Type:  document.BlockNodeBulletList,
+					Attrs: document.Attributes{document.AttrCommentID: id.String()},
+					Content: []document.Block{
+						stubParagraph("p1", "one"),
+						stubParagraph("p2", "two"),
+					},
+				},
+			},
+			Result: Anchor{
+				Text:      "one two",
+				BlockType: null.ValueFrom(document.BlockNodeBulletList),
+				Section:   null.StringFrom("Intro"),
+			},
+			Found: true,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			a, found := FindAnchor(document.RootBlock{Content: c.Content}, id)
+			assert.Equal(t, c.Found, found)
+
+			if found {
+				assert.Equal(t, c.Result, a)
+			}
+		})
+	}
+}
+
+func Test_blockText(t *testing.T) {
+	t.Parallel()
+
+	b := document.Block{Content: []document.Block{stubParagraph("p1", "one"), stubParagraph("p2", "two")}}
+
+	assert.Equal(t, []string{"one", "two"}, strings.Fields(blockText(b)))
+}
+
+func Test_LostAndFound(t *testing.T) {
+	t.Parallel()
+
+	kept, removed, added := xid.New(), xid.New(), xid.New()
+	content := func(ids ...xid.ID) document.RootBlock {
+		var rb document.RootBlock
+		for _, id := range ids {
+			rb.Content = append(rb.Content, stubParagraph("p", "text", stubCommentMark(id)))
+		}
+
+		return rb
+	}
+
+	lost, found := LostAndFound(content(kept, removed), content(added, kept))
+	assert.Equal(t, []string{removed.String()}, lost)
+	assert.Equal(t, []string{added.String()}, found)
+
+	lost, found = LostAndFound(content(kept), content(kept, kept))
+	assert.Empty(t, lost)
+	assert.Empty(t, found)
+}
+
+func Test_commentIDs(t *testing.T) {
+	t.Parallel()
+
+	id := xid.New()
+	content := document.RootBlock{Content: []document.Block{
+		stubParagraph("p1", "text", stubCommentMark(id)),
+		{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrCommentID: "c2"}},
+	}}
+
+	assert.Equal(t, map[string]bool{id.String(): true, "c2": true}, commentIDs(content))
+}
+
+func Test_Anchor_shorten(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("a", _anchorLength+50)
+
+	a := Anchor{Text: long, Section: null.StringFrom(long)}.shorten()
+	assert.Less(t, len(a.Text), len(long))
+	assert.Less(t, len(a.Section.String), len(long))
+
+	assert.Equal(t, Anchor{Text: "a b"}, Anchor{Text: " a\n b "}.shorten())
+}
+
+func Test_Anchor_Value(t *testing.T) {
+	t.Parallel()
+
+	v, err := Anchor{Text: "text", BlockType: null.ValueFrom(document.BlockNodeHeading)}.Value()
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"text":"text","blockType":"heading","section":null}`, string(v.([]byte)))
+}
+
+func Test_Anchor_Scan(t *testing.T) {
+	t.Parallel()
+
+	var a Anchor
+
+	require.NoError(t, a.Scan([]byte(`{"text":"text","blockType":null,"section":"Intro"}`)))
+	assert.Equal(t, Anchor{Text: "text", Section: null.StringFrom("Intro")}, a)
+}
+
+func Test_LostEdit_Value(t *testing.T) {
+	t.Parallel()
+
+	id := xid.New()
+
+	v, err := LostEdit{
+		EditID:  null.ValueFrom(id),
+		Editors: []document.Actor{},
+		At:      time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	}.Value()
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"editId":"`+id.String()+`","editors":[],"at":"2026-01-02T03:04:05Z"}`, string(v.([]byte)))
+}
+
+func Test_LostEdit_Scan(t *testing.T) {
+	t.Parallel()
+
+	var le LostEdit
+
+	require.NoError(t, le.Scan([]byte(`{"editId":null,"editors":[],"at":"2026-01-02T03:04:05Z"}`)))
+	assert.Equal(t, LostEdit{Editors: []document.Actor{}, At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}, le)
+}
+
+func Test_scanJSON(t *testing.T) {
+	cc := map[string]struct {
+		Src    any
+		Result string
+		Err    error
+	}{
+		"Invalid type":   {Src: 1, Err: errors.New("invalid json type")},
+		"Malformed JSON": {Src: []byte(`{`), Err: assert.AnError},
+		"Bytes":          {Src: []byte(`"a"`), Result: "a"},
+		"String":         {Src: `"a"`, Result: "a"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var res string
+
+			err := scanJSON(c.Src, &res)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
 		})
 	}
 }

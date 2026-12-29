@@ -17,7 +17,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 )
 
 // OAuth scopes the MCP surface understands. auth-realtime advertises
@@ -156,7 +155,7 @@ func resourceMetadataURL(resource string) (string, error) {
 type Manager interface {
 	// ToolSet should build the tool registry scoped to the organization
 	// and the actor working in it.
-	ToolSet(orgID string, actor activity.Actor) *tools.Set
+	ToolSet(orgID string, actor document.Actor) *tools.Set
 }
 
 // DB is the persistence surface the MCP resources require. The db

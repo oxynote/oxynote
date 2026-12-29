@@ -1282,6 +1282,61 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect(calls[0]?.body).toMatchObject({ content: commentBody("looks good") })
 	})
 
+	it("sends what the comment is on", async ({ expect }) => {
+		const editor = textDoc("hello world")
+		const calls = mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/comments`,
+			() => serverComment(),
+		)
+		const wrapper = await mountRenderer(editor)
+
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		commentEditor(wrapper).commands.setContent(commentBody("the block"))
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		editor.commands.setTextSelection({ from: 1, to: 6 })
+		await api(wrapper).addNewComment("text-selection")
+		await nextTick()
+		commentEditor(wrapper).commands.setContent(commentBody("the text"))
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		expect(calls.map((call) => call.body)).toMatchObject([
+			{
+				anchor: { text: "hello world", blockType: "paragraph", section: null },
+			},
+			{ anchor: { text: "hello", blockType: null, section: null } },
+		])
+	})
+
+	it("saves a draft whose block a collaborator's edit moved", async ({
+		expect,
+	}) => {
+		const editor = textDoc("a long first paragraph", "last")
+		const calls = mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/comments`,
+			() => serverComment(),
+		)
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(24)
+		await nextTick()
+
+		editor.view.dispatch(
+			editor.state.tr.delete(0, 24).setMeta(ySyncPluginKey, {}),
+		)
+		commentEditor(wrapper).commands.setContent(commentBody("still here"))
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		expect(calls[0]?.body).toMatchObject({
+			anchor: { text: "last", blockType: "paragraph", section: null },
+		})
+	})
+
 	it("keeps the comment button out of reach while the draft is only whitespace", async ({
 		expect,
 	}) => {
@@ -1709,6 +1764,31 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			expect(findCommentMarkById(content.state, COMMENT_ID)).toMatchObject({
 				from: 1,
 				to: 6,
+			})
+		})
+
+		it("sends the quote of a draft the diff view dropped", async ({
+			expect,
+		}) => {
+			const content = textDoc("hello world")
+			const diff = diffDocOf(content)
+			const calls = mockEndpoint(
+				"POST",
+				`/api/documents/${DOCUMENT_ID}/comments`,
+				() => serverComment(),
+			)
+			const wrapper = await mountDiffRenderer(content, diff)
+			await api(wrapper).addNewComment(0)
+			await nextTick()
+
+			// a collaborator's edit rebuilds the merged document
+			diff.commands.setContent(commentBody("other text"))
+			commentEditor(wrapper).commands.setContent(commentBody("still here"))
+			pressSubmitShortcut(commentEditor(wrapper))
+			await settleMutations()
+
+			expect(calls[0]?.body).toMatchObject({
+				anchor: { text: "hello world", blockType: "paragraph", section: null },
 			})
 		})
 	})

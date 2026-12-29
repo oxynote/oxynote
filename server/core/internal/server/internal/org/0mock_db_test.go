@@ -11,7 +11,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
@@ -29,7 +28,7 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			AssignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+//			AssignBranchTagFunc: func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the AssignBranchTag method")
 //			},
 //			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
@@ -44,7 +43,7 @@ var _ DB = &DBMock{}
 //			DeleteGithubInstallationsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the DeleteGithubInstallationsByOrganizationID method")
 //			},
-//			DeleteMemberAccessFunc: func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error) {
+//			DeleteMemberAccessFunc: func(ctx context.Context, actor document.Actor, organizationID string, userID string) (access.Departure, error) {
 //				panic("mock out the DeleteMemberAccess method")
 //			},
 //			DeleteSlackAppsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
@@ -85,7 +84,7 @@ var _ DB = &DBMock{}
 //	}
 type DBMock struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	AssignBranchTagFunc func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 
 	// BeginTxFunc mocks the BeginTx method.
 	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
@@ -100,7 +99,7 @@ type DBMock struct {
 	DeleteGithubInstallationsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
 
 	// DeleteMemberAccessFunc mocks the DeleteMemberAccess method.
-	DeleteMemberAccessFunc func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error)
+	DeleteMemberAccessFunc func(ctx context.Context, actor document.Actor, organizationID string, userID string) (access.Departure, error)
 
 	// DeleteSlackAppsByOrganizationIDFunc mocks the DeleteSlackAppsByOrganizationID method.
 	DeleteSlackAppsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
@@ -139,7 +138,7 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 			// TagID is the tagID argument value.
@@ -176,7 +175,7 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 			// UserID is the userID argument value.
@@ -280,10 +279,10 @@ type DBMock struct {
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
-func (mock *DBMock) AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+func (mock *DBMock) AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}{
@@ -310,13 +309,13 @@ func (mock *DBMock) AssignBranchTag(ctx context.Context, actor activity.Actor, d
 //	len(mockedDB.AssignBranchTagCalls())
 func (mock *DBMock) AssignBranchTagCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor document.Actor
 	Doc   document.Document
 	TagID xid.ID
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}
@@ -480,10 +479,10 @@ func (mock *DBMock) DeleteGithubInstallationsByOrganizationIDCalls() []struct {
 }
 
 // DeleteMemberAccess calls DeleteMemberAccessFunc.
-func (mock *DBMock) DeleteMemberAccess(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error) {
+func (mock *DBMock) DeleteMemberAccess(ctx context.Context, actor document.Actor, organizationID string, userID string) (access.Departure, error) {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		OrganizationID string
 		UserID         string
 	}{
@@ -511,13 +510,13 @@ func (mock *DBMock) DeleteMemberAccess(ctx context.Context, actor activity.Actor
 //	len(mockedDB.DeleteMemberAccessCalls())
 func (mock *DBMock) DeleteMemberAccessCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	OrganizationID string
 	UserID         string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		OrganizationID string
 		UserID         string
 	}

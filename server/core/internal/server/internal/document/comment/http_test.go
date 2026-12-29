@@ -15,7 +15,6 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -37,7 +36,6 @@ var (
 	_commentID  = xid.New()
 	_replyID    = xid.New()
 	_branchID   = xid.New()
-	_revisionID = xid.New()
 )
 
 // fakePublisher captures published notifications.
@@ -151,59 +149,6 @@ func stubTx(db *DBMock, tx *TxMock, beginErr error) *TxMock {
 	return tx
 }
 
-// stubRevision stores a comment's text as the revision _revisionID.
-func stubRevision(context.Context, commentCore.Comment) (commentCore.Revision, error) {
-	return commentCore.Revision{ID: _revisionID}, nil
-}
-
-// stubNewestRevision returns _revisionID as the comment's newest revision.
-func stubNewestRevision(context.Context, xid.ID, string) (commentCore.Revision, error) {
-	return commentCore.Revision{ID: _revisionID}, nil
-}
-
-// stubReplyRevision stores a reply's text as the revision _revisionID.
-func stubReplyRevision(_ context.Context, r commentCore.Reply) (commentCore.ReplyRevision, error) {
-	return commentCore.ReplyRevision{ID: _revisionID, ReplyID: r.ID}, nil
-}
-
-// stubNewestReplyRevision returns _revisionID as the reply's newest
-// revision.
-func stubNewestReplyRevision(_ context.Context, replyID xid.ID, _ string) (commentCore.ReplyRevision, error) {
-	return commentCore.ReplyRevision{ID: _revisionID, ReplyID: replyID}, nil
-}
-
-// assertEntry checks the one activity entry the transaction wrote, made by
-// the session user on the comment's branch.
-func assertEntry(t *testing.T, tx *TxMock, tp activity.Type, target activity.Target, md activity.Metadata) {
-	t.Helper()
-
-	ee := tx.InsertDocumentActivityEntriesCalls()
-	require.Len(t, ee, 1)
-	require.Len(t, ee[0].Entries, 1)
-
-	e := ee[0].Entries[0]
-	assert.Equal(t, activity.UserActor("u1"), e.Actor)
-	assert.Equal(t, tp, e.Type)
-	assert.Equal(t, target, e.Target)
-	assert.Equal(t, md, e.Metadata)
-	assert.Equal(t, "org1", e.OrganizationID)
-	assert.Equal(t, _documentID, e.DocumentID)
-	assert.Equal(t, null.ValueFrom(_branchID), e.BranchID)
-}
-
-// commentMetadata is the metadata of a comment entry.
-func commentMetadata(commentID xid.ID) activity.Metadata {
-	return activity.Metadata{activity.MetaKeyCommentID: commentID.String()}
-}
-
-// replyMetadata is the metadata of an entry of the reply.
-func replyMetadata(replyID xid.ID) activity.Metadata {
-	return activity.Metadata{
-		activity.MetaKeyCommentID: _commentID.String(),
-		activity.MetaKeyReplyID:   replyID.String(),
-	}
-}
-
 // stubManager returns a manager that expects the check to be queued on the
 // open transaction.
 func stubManager(t *testing.T, tx *TxMock, err error) *ManagerMock {
@@ -254,13 +199,11 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 		BranchFetched      int
 		Begun              int
 		Inserted           int
-		Entries            int
 		Committed          int
 		RolledBack         int
 		MaintainersFetched int
 		Changes            []ChangeMessage
 		NotifyUsers        [][]string
-		EntryType          activity.Type
 		Scheduled          int
 		ScheduleErr        error
 	}{
@@ -318,22 +261,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 		"Error returned by Tx.InsertDocumentComment": {
 			DB: &DBMock{FetchDocumentBranchFunc: stubBranch},
 			Tx: &TxMock{
-				InsertDocumentCommentFunc: func(context.Context, commentCore.Comment) (commentCore.Revision, error) {
-					return commentCore.Revision{}, assert.AnError
-				},
-			},
-			Body:          validBody,
-			RespCode:      http.StatusInternalServerError,
-			BranchFetched: 1,
-			Begun:         1,
-			Inserted:      1,
-			RolledBack:    1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{FetchDocumentBranchFunc: stubBranch},
-			Tx: &TxMock{
-				InsertDocumentCommentFunc: stubRevision,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+				InsertDocumentCommentFunc: func(context.Context, documentCore.Actor, commentCore.Comment) error {
 					return assert.AnError
 				},
 			},
@@ -342,18 +270,16 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			BranchFetched: 1,
 			Begun:         1,
 			Inserted:      1,
-			Entries:       1,
 			RolledBack:    1,
 		},
 		"Error returned by Manager.ScheduleCheck": {
 			DB:            &DBMock{FetchDocumentBranchFunc: stubBranch},
-			Tx:            &TxMock{InsertDocumentCommentFunc: stubRevision},
+			Tx:            &TxMock{},
 			Body:          validBody,
 			RespCode:      http.StatusInternalServerError,
 			BranchFetched: 1,
 			Begun:         1,
 			Inserted:      1,
-			Entries:       1,
 			RolledBack:    1,
 			Scheduled:     1,
 			ScheduleErr:   assert.AnError,
@@ -361,7 +287,6 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 		"Error returned by Tx.Commit": {
 			DB: &DBMock{FetchDocumentBranchFunc: stubBranch},
 			Tx: &TxMock{
-				InsertDocumentCommentFunc: stubRevision,
 				CommitFunc: func() error {
 					return assert.AnError
 				},
@@ -371,7 +296,6 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			BranchFetched: 1,
 			Begun:         1,
 			Inserted:      1,
-			Entries:       1,
 			Committed:     1,
 			Scheduled:     1,
 			RolledBack:    1,
@@ -386,13 +310,12 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 					return nil, assert.AnError
 				},
 			},
-			Tx:                 &TxMock{InsertDocumentCommentFunc: stubRevision},
+			Tx:                 &TxMock{},
 			Body:               validBody,
 			RespCode:           http.StatusCreated,
 			BranchFetched:      1,
 			Begun:              1,
 			Inserted:           1,
-			Entries:            1,
 			Committed:          1,
 			Scheduled:          1,
 			RolledBack:         1,
@@ -406,20 +329,18 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 					return []string{"u1", "u2", "u2", "u3"}, nil
 				},
 			},
-			Tx:                 &TxMock{InsertDocumentCommentFunc: stubRevision},
+			Tx:                 &TxMock{},
 			Body:               validBody,
 			RespCode:           http.StatusCreated,
 			BranchFetched:      1,
 			Begun:              1,
 			Inserted:           1,
-			Entries:            1,
 			Committed:          1,
 			Scheduled:          1,
 			RolledBack:         1,
 			MaintainersFetched: 1,
 			Changes:            []ChangeMessage{{Type: ChangeTypeCreated}},
 			NotifyUsers:        [][]string{{"u2", "u3"}},
-			EntryType:          activity.TypeCommentCreated,
 		},
 	}
 
@@ -450,7 +371,13 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
 			require.Len(t, tx.InsertDocumentCommentCalls(), c.Inserted)
-			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
+
+			for _, ins := range tx.InsertDocumentCommentCalls() {
+				assert.Equal(t, documentCore.UserActor("u1"), ins.Actor)
+				assert.Equal(t, _documentID, ins.C.DocumentID)
+				assert.Equal(t, _branchID, ins.C.BranchID)
+			}
+
 			assert.Len(t, tx.CommitCalls(), c.Committed)
 			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
 			assert.Len(t, man.ScheduleCheckCalls(), c.Scheduled)
@@ -469,18 +396,6 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 				assert.Equal(t, notification.NotificationDocumentNewComment, pub.calls[i].Core.Code)
 				assert.Equal(t, "hello", pub.calls[i].Core.Metadata[notification.MetaKeyCommentExcerpt])
 			}
-
-			if c.EntryType == "" {
-				return
-			}
-
-			assertEntry(
-				t,
-				tx,
-				c.EntryType,
-				activity.NewTarget(activity.TargetKindCommentRevision, _revisionID.String()),
-				commentMetadata(tx.InsertDocumentCommentCalls()[0].C.ID),
-			)
 		})
 	}
 }
@@ -494,22 +409,15 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 
 	cc := map[string]struct {
 		DB          *DBMock
-		Tx          *TxMock
-		BeginErr    error
 		NoSession   bool
 		OmitDoc     bool
 		OmitComment bool
 		Body        string
 		RespCode    int
 		Fetched     int
-		Begun       int
 		Inserted    int
-		Entries     int
-		Committed   int
-		RolledBack  int
 		Changes     []ChangeMessage
 		NotifyUsers [][]string
-		EntryType   activity.Type
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -551,60 +459,17 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 			RespCode: http.StatusBadRequest,
 			Fetched:  1,
 		},
-		"Error returned by DB.BeginTx": {
-			DB:       &DBMock{FetchDocumentCommentFunc: stubComment},
-			BeginErr: assert.AnError,
+		"Error returned by DB.InsertDocumentCommentReply": {
+			DB: &DBMock{
+				FetchDocumentCommentFunc: stubComment,
+				InsertDocumentCommentReplyFunc: func(context.Context, documentCore.Actor, commentCore.Comment, commentCore.Reply) error {
+					return assert.AnError
+				},
+			},
 			Body:     validBody,
 			RespCode: http.StatusInternalServerError,
 			Fetched:  1,
-			Begun:    1,
-		},
-		"Error returned by Tx.InsertDocumentCommentReply": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				InsertDocumentCommentReplyFunc: func(context.Context, commentCore.Reply) (commentCore.ReplyRevision, error) {
-					return commentCore.ReplyRevision{}, assert.AnError
-				},
-			},
-			Body:       validBody,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Inserted:   1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				InsertDocumentCommentReplyFunc: stubReplyRevision,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
-					return assert.AnError
-				},
-			},
-			Body:       validBody,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Inserted:   1,
-			Entries:    1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.Commit": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				InsertDocumentCommentReplyFunc: stubReplyRevision,
-				CommitFunc: func() error {
-					return assert.AnError
-				},
-			},
-			Body:       validBody,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Inserted:   1,
-			Entries:    1,
-			Committed:  1,
-			RolledBack: 1,
+			Inserted: 1,
 		},
 		"Successful reply notifies author and other repliers": {
 			DB: &DBMock{
@@ -615,18 +480,12 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 					return storedComment("u2", storedReply("u1"), storedReply("u3")), nil
 				},
 			},
-			Tx:          &TxMock{InsertDocumentCommentReplyFunc: stubReplyRevision},
 			Body:        validBody,
 			RespCode:    http.StatusCreated,
 			Fetched:     1,
-			Begun:       1,
 			Inserted:    1,
-			Entries:     1,
-			Committed:   1,
-			RolledBack:  1,
 			Changes:     []ChangeMessage{{Type: ChangeTypeUpdated}},
 			NotifyUsers: [][]string{{"u2", "u3"}},
-			EntryType:   activity.TypeCommentReplied,
 		},
 	}
 
@@ -634,7 +493,6 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tx := stubTx(c.DB, c.Tx, c.BeginErr)
 			pub := &fakePublisher{}
 			cpt := &capturedChange{}
 			hdl := newTestHandler(c.DB, pub, cpt)
@@ -645,11 +503,14 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 
 			assert.Equal(t, c.RespCode, rec.Code)
 			assert.Len(t, c.DB.FetchDocumentCommentCalls(), c.Fetched)
-			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
-			require.Len(t, tx.InsertDocumentCommentReplyCalls(), c.Inserted)
-			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
-			assert.Len(t, tx.CommitCalls(), c.Committed)
-			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
+			require.Len(t, c.DB.InsertDocumentCommentReplyCalls(), c.Inserted)
+
+			for _, ins := range c.DB.InsertDocumentCommentReplyCalls() {
+				assert.Equal(t, documentCore.UserActor("u1"), ins.Actor)
+				assert.Equal(t, _commentID, ins.C.ID)
+				assert.Equal(t, _commentID, ins.R.CommentID)
+			}
+
 			require.Len(t, cpt.calls, len(c.Changes))
 
 			for i, ch := range c.Changes {
@@ -664,18 +525,6 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 				assert.Equal(t, notification.NotificationDocumentNewCommentReply, pub.calls[i].Core.Code)
 				assert.Equal(t, "hello", pub.calls[i].Core.Metadata[notification.MetaKeyCommentExcerpt])
 			}
-
-			if c.EntryType == "" {
-				return
-			}
-
-			assertEntry(
-				t,
-				tx,
-				c.EntryType,
-				activity.NewTarget(activity.TargetKindReplyRevision, _revisionID.String()),
-				replyMetadata(tx.InsertDocumentCommentReplyCalls()[0].R.ID),
-			)
 		})
 	}
 }
@@ -688,7 +537,8 @@ func Test_Handler_FetchDocumentComment(t *testing.T) {
 		OmitComment bool
 		RespCode    int
 		Fetched     int
-		DetachedAt  string
+		// Contains are the parts the response holds.
+		Contains []string
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -720,22 +570,31 @@ func Test_Handler_FetchDocumentComment(t *testing.T) {
 					return storedComment("u2"), nil
 				},
 			},
-			RespCode:   http.StatusOK,
-			Fetched:    1,
-			DetachedAt: `"detachedAt":null`,
+			RespCode: http.StatusOK,
+			Fetched:  1,
+			Contains: []string{`"detachedAt":null`, `"anchor":null`, `"lostEdit":null`},
 		},
 		"Successful fetch of a detached comment": {
 			DB: &DBMock{
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					cmt := storedComment("u2")
 					cmt.DetachedAt = null.TimeFrom(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+					cmt.Anchor = null.ValueFrom(commentCore.Anchor{Text: "quote", Section: null.StringFrom("Intro")})
+					cmt.LostEdit = null.ValueFrom(commentCore.LostEdit{
+						Editors: []documentCore.Actor{documentCore.UserActor("u3")},
+						At:      time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC),
+					})
 
 					return cmt, nil
 				},
 			},
-			RespCode:   http.StatusOK,
-			Fetched:    1,
-			DetachedAt: `"detachedAt":"2026-01-01T00:00:00Z"`,
+			RespCode: http.StatusOK,
+			Fetched:  1,
+			Contains: []string{
+				`"detachedAt":"2026-01-01T00:00:00Z"`,
+				`"anchor":{"text":"quote","blockType":null,"section":"Intro"}`,
+				`"lostEdit":{"editId":null,"editors":[{"kind":"user","userId":"u3"}],"at":"2025-12-31T00:00:00Z"}`,
+			},
 		},
 	}
 
@@ -754,7 +613,10 @@ func Test_Handler_FetchDocumentComment(t *testing.T) {
 
 			if c.RespCode == http.StatusOK {
 				assert.Contains(t, rec.Body.String(), _commentID.String())
-				assert.Contains(t, rec.Body.String(), c.DetachedAt)
+
+				for _, part := range c.Contains {
+					assert.Contains(t, rec.Body.String(), part)
+				}
 
 				ff := c.DB.FetchDocumentCommentCalls()
 				require.Len(t, ff, 1)
@@ -928,21 +790,14 @@ func Test_Handler_UpdateDocumentComment(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		DB         *DBMock
-		Tx         *TxMock
-		BeginErr   error
-		NoSession  bool
-		OmitDoc    bool
-		Body       string
-		RespCode   int
-		Fetched    int
-		Begun      int
-		Updated    int
-		Entries    int
-		Committed  int
-		RolledBack int
-		Changes    int
-		EntryType  activity.Type
+		DB        *DBMock
+		NoSession bool
+		OmitDoc   bool
+		Body      string
+		RespCode  int
+		Fetched   int
+		Updated   int
+		Changes   int
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -995,74 +850,27 @@ func Test_Handler_UpdateDocumentComment(t *testing.T) {
 			RespCode: http.StatusBadRequest,
 			Fetched:  1,
 		},
-		"Error returned by DB.BeginTx": {
-			DB:       &DBMock{FetchDocumentCommentFunc: stubComment},
-			BeginErr: assert.AnError,
+
+		"Error returned by DB.UpdateDocumentComment": {
+			DB: &DBMock{
+				FetchDocumentCommentFunc: stubComment,
+				UpdateDocumentCommentFunc: func(context.Context, commentCore.Comment) error {
+					return assert.AnError
+				},
+			},
 			Body:     validBody,
 			RespCode: http.StatusInternalServerError,
 			Fetched:  1,
-			Begun:    1,
+			Updated:  1,
 		},
-		"Error returned by Tx.UpdateDocumentComment": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				UpdateDocumentCommentFunc: func(context.Context, commentCore.Comment) (commentCore.Revision, error) {
-					return commentCore.Revision{}, assert.AnError
-				},
-			},
-			Body:       validBody,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Updated:    1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				UpdateDocumentCommentFunc: stubRevision,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
-					return assert.AnError
-				},
-			},
-			Body:       validBody,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Updated:    1,
-			Entries:    1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.Commit": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				UpdateDocumentCommentFunc: stubRevision,
-				CommitFunc: func() error {
-					return assert.AnError
-				},
-			},
-			Body:       validBody,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Updated:    1,
-			Entries:    1,
-			Committed:  1,
-			RolledBack: 1,
-		},
+
 		"Successful update": {
-			DB:         &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx:         &TxMock{UpdateDocumentCommentFunc: stubRevision},
-			Body:       validBody,
-			RespCode:   http.StatusOK,
-			Fetched:    1,
-			Begun:      1,
-			Updated:    1,
-			Entries:    1,
-			Committed:  1,
-			RolledBack: 1,
-			Changes:    1,
-			EntryType:  activity.TypeCommentEdited,
+			DB:       &DBMock{FetchDocumentCommentFunc: stubComment},
+			Body:     validBody,
+			RespCode: http.StatusOK,
+			Fetched:  1,
+			Updated:  1,
+			Changes:  1,
 		},
 	}
 
@@ -1070,7 +878,6 @@ func Test_Handler_UpdateDocumentComment(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tx := stubTx(c.DB, c.Tx, c.BeginErr)
 			cpt := &capturedChange{}
 			hdl := newTestHandler(c.DB, &fakePublisher{}, cpt)
 
@@ -1080,24 +887,8 @@ func Test_Handler_UpdateDocumentComment(t *testing.T) {
 
 			assert.Equal(t, c.RespCode, rec.Code)
 			assert.Len(t, c.DB.FetchDocumentCommentCalls(), c.Fetched)
-			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
-			assert.Len(t, tx.UpdateDocumentCommentCalls(), c.Updated)
-			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
-			assert.Len(t, tx.CommitCalls(), c.Committed)
-			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
+			assert.Len(t, c.DB.UpdateDocumentCommentCalls(), c.Updated)
 			assert.Len(t, cpt.calls, c.Changes)
-
-			if c.EntryType == "" {
-				return
-			}
-
-			assertEntry(
-				t,
-				tx,
-				c.EntryType,
-				activity.NewTarget(activity.TargetKindCommentRevision, _revisionID.String()),
-				commentMetadata(_commentID),
-			)
 		})
 	}
 }
@@ -1119,21 +910,14 @@ func Test_Handler_UpdateDocumentCommentReply(t *testing.T) {
 
 	cc := map[string]struct {
 		DB             *DBMock
-		Tx             *TxMock
-		BeginErr       error
 		NoSession      bool
 		OmitReply      bool
 		Body           string
 		RespCode       int
 		CommentFetched int
 		ReplyFetched   int
-		Begun          int
 		Updated        int
-		Entries        int
-		Committed      int
-		RolledBack     int
 		Changes        int
-		EntryType      activity.Type
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -1192,44 +976,12 @@ func Test_Handler_UpdateDocumentCommentReply(t *testing.T) {
 			CommentFetched: 1,
 			ReplyFetched:   1,
 		},
-		"Error returned by DB.BeginTx": {
+
+		"Error returned by DB.UpdateDocumentCommentReply": {
 			DB: &DBMock{
 				FetchDocumentCommentFunc:      stubComment,
 				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			BeginErr:       assert.AnError,
-			Body:           validBody,
-			RespCode:       http.StatusInternalServerError,
-			CommentFetched: 1,
-			ReplyFetched:   1,
-			Begun:          1,
-		},
-		"Error returned by Tx.UpdateDocumentCommentReply": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc:      stubComment,
-				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			Tx: &TxMock{
-				UpdateDocumentCommentReplyFunc: func(context.Context, commentCore.Reply) (commentCore.ReplyRevision, error) {
-					return commentCore.ReplyRevision{}, assert.AnError
-				},
-			},
-			Body:           validBody,
-			RespCode:       http.StatusInternalServerError,
-			CommentFetched: 1,
-			ReplyFetched:   1,
-			Begun:          1,
-			Updated:        1,
-			RolledBack:     1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc:      stubComment,
-				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			Tx: &TxMock{
-				UpdateDocumentCommentReplyFunc: stubReplyRevision,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+				UpdateDocumentCommentReplyFunc: func(context.Context, commentCore.Reply) error {
 					return assert.AnError
 				},
 			},
@@ -1237,49 +989,20 @@ func Test_Handler_UpdateDocumentCommentReply(t *testing.T) {
 			RespCode:       http.StatusInternalServerError,
 			CommentFetched: 1,
 			ReplyFetched:   1,
-			Begun:          1,
 			Updated:        1,
-			Entries:        1,
-			RolledBack:     1,
 		},
-		"Error returned by Tx.Commit": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc:      stubComment,
-				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			Tx: &TxMock{
-				UpdateDocumentCommentReplyFunc: stubReplyRevision,
-				CommitFunc: func() error {
-					return assert.AnError
-				},
-			},
-			Body:           validBody,
-			RespCode:       http.StatusInternalServerError,
-			CommentFetched: 1,
-			ReplyFetched:   1,
-			Begun:          1,
-			Updated:        1,
-			Entries:        1,
-			Committed:      1,
-			RolledBack:     1,
-		},
+
 		"Successful update": {
 			DB: &DBMock{
 				FetchDocumentCommentFunc:      stubComment,
 				FetchDocumentCommentReplyFunc: stubReply("u1"),
 			},
-			Tx:             &TxMock{UpdateDocumentCommentReplyFunc: stubReplyRevision},
 			Body:           validBody,
 			RespCode:       http.StatusOK,
 			CommentFetched: 1,
 			ReplyFetched:   1,
-			Begun:          1,
 			Updated:        1,
-			Entries:        1,
-			Committed:      1,
-			RolledBack:     1,
 			Changes:        1,
-			EntryType:      activity.TypeCommentReplyEdited,
 		},
 	}
 
@@ -1287,7 +1010,6 @@ func Test_Handler_UpdateDocumentCommentReply(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tx := stubTx(c.DB, c.Tx, c.BeginErr)
 			cpt := &capturedChange{}
 			hdl := newTestHandler(c.DB, &fakePublisher{}, cpt)
 
@@ -1298,24 +1020,8 @@ func Test_Handler_UpdateDocumentCommentReply(t *testing.T) {
 			assert.Equal(t, c.RespCode, rec.Code)
 			assert.Len(t, c.DB.FetchDocumentCommentCalls(), c.CommentFetched)
 			assert.Len(t, c.DB.FetchDocumentCommentReplyCalls(), c.ReplyFetched)
-			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
-			assert.Len(t, tx.UpdateDocumentCommentReplyCalls(), c.Updated)
-			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
-			assert.Len(t, tx.CommitCalls(), c.Committed)
-			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
+			assert.Len(t, c.DB.UpdateDocumentCommentReplyCalls(), c.Updated)
 			assert.Len(t, cpt.calls, c.Changes)
-
-			if c.EntryType == "" {
-				return
-			}
-
-			assertEntry(
-				t,
-				tx,
-				c.EntryType,
-				activity.NewTarget(activity.TargetKindReplyRevision, _revisionID.String()),
-				replyMetadata(_replyID),
-			)
 		})
 	}
 }
@@ -1326,7 +1032,7 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 	}
 
 	// changed reports the status write as one that changed the comment.
-	changed := func(context.Context, commentCore.Comment) (bool, error) {
+	changed := func(context.Context, documentCore.Actor, commentCore.Comment) (bool, error) {
 		return true, nil
 	}
 
@@ -1350,13 +1056,10 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 		Fetched     int
 		Begun       int
 		Updated     int
-		Newest      int
-		Entries     int
 		Committed   int
 		RolledBack  int
 		Changes     int
 		NotifyUsers [][]string
-		EntryType   activity.Type
 		Check       func(t *testing.T, c commentCore.Comment)
 		// Scheduled is how many comment checks are queued.
 		Scheduled   int
@@ -1411,7 +1114,7 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 		"Error returned by Tx.UpdateDocumentCommentStatus": {
 			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
 			Tx: &TxMock{
-				UpdateDocumentCommentStatusFunc: func(context.Context, commentCore.Comment) (bool, error) {
+				UpdateDocumentCommentStatusFunc: func(context.Context, documentCore.Actor, commentCore.Comment) (bool, error) {
 					return false, assert.AnError
 				},
 			},
@@ -1422,45 +1125,11 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			Updated:    1,
 			RolledBack: 1,
 		},
-		"Error returned by Tx.FetchNewestDocumentCommentRevision": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				UpdateDocumentCommentStatusFunc: changed,
-				FetchNewestDocumentCommentRevisionFunc: func(context.Context, xid.ID, string) (commentCore.Revision, error) {
-					return commentCore.Revision{}, assert.AnError
-				},
-			},
-			Body:       `{"resolved":true}`,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Updated:    1,
-			Newest:     1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
-			Tx: &TxMock{
-				UpdateDocumentCommentStatusFunc:        changed,
-				FetchNewestDocumentCommentRevisionFunc: stubNewestRevision,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
-					return assert.AnError
-				},
-			},
-			Body:       `{"resolved":true}`,
-			RespCode:   http.StatusInternalServerError,
-			Fetched:    1,
-			Begun:      1,
-			Updated:    1,
-			Newest:     1,
-			Entries:    1,
-			RolledBack: 1,
-		},
+
 		"Error returned by Tx.Commit": {
 			DB: &DBMock{FetchDocumentCommentFunc: stubComment},
 			Tx: &TxMock{
-				UpdateDocumentCommentStatusFunc:        changed,
-				FetchNewestDocumentCommentRevisionFunc: stubNewestRevision,
+				UpdateDocumentCommentStatusFunc: changed,
 				CommitFunc: func() error {
 					return assert.AnError
 				},
@@ -1470,8 +1139,6 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			Fetched:    1,
 			Begun:      1,
 			Updated:    1,
-			Newest:     1,
-			Entries:    1,
 			Committed:  1,
 			RolledBack: 1,
 		},
@@ -1490,19 +1157,16 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 					return c, nil
 				},
 			},
-			Tx:          &TxMock{UpdateDocumentCommentStatusFunc: changed, FetchNewestDocumentCommentRevisionFunc: stubNewestRevision},
+			Tx:          &TxMock{UpdateDocumentCommentStatusFunc: changed},
 			Body:        `{"resolved":true}`,
 			RespCode:    http.StatusOK,
 			Fetched:     1,
 			Begun:       1,
 			Updated:     1,
-			Newest:      1,
-			Entries:     1,
 			Committed:   1,
 			RolledBack:  1,
 			Changes:     1,
 			NotifyUsers: [][]string{{"u2", "u3"}},
-			EntryType:   activity.TypeCommentResolved,
 			Check: func(t *testing.T, c commentCore.Comment) {
 				assert.True(t, c.Resolved)
 				assert.Equal(t, null.StringFrom("u1"), c.ResolvedBy)
@@ -1511,33 +1175,28 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 		},
 		"Error returned by Manager.ScheduleCheck": {
 			DB:          &DBMock{FetchDocumentCommentFunc: stubResolved},
-			Tx:          &TxMock{UpdateDocumentCommentStatusFunc: changed, FetchNewestDocumentCommentRevisionFunc: stubNewestRevision},
+			Tx:          &TxMock{UpdateDocumentCommentStatusFunc: changed},
 			Body:        `{"resolved":false}`,
 			RespCode:    http.StatusInternalServerError,
 			Fetched:     1,
 			Begun:       1,
 			Updated:     1,
-			Newest:      1,
-			Entries:     1,
 			RolledBack:  1,
 			Scheduled:   1,
 			ScheduleErr: assert.AnError,
 		},
 		"Successful unresolution": {
 			DB:         &DBMock{FetchDocumentCommentFunc: stubResolved},
-			Tx:         &TxMock{UpdateDocumentCommentStatusFunc: changed, FetchNewestDocumentCommentRevisionFunc: stubNewestRevision},
+			Tx:         &TxMock{UpdateDocumentCommentStatusFunc: changed},
 			Body:       `{"resolved":false}`,
 			RespCode:   http.StatusOK,
 			Fetched:    1,
 			Begun:      1,
 			Updated:    1,
-			Newest:     1,
-			Entries:    1,
 			Committed:  1,
 			RolledBack: 1,
 			Changes:    1,
 			Scheduled:  1,
-			EntryType:  activity.TypeCommentReopened,
 			Check: func(t *testing.T, c commentCore.Comment) {
 				assert.False(t, c.Resolved)
 				assert.False(t, c.ResolvedBy.Valid)
@@ -1612,8 +1271,6 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			assert.Equal(t, c.RespCode, rec.Code)
 			assert.Len(t, c.DB.FetchDocumentCommentCalls(), c.Fetched)
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
-			require.Len(t, tx.FetchNewestDocumentCommentRevisionCalls(), c.Newest)
-			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
 			assert.Len(t, tx.CommitCalls(), c.Committed)
 			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
 			assert.Len(t, man.ScheduleCheckCalls(), c.Scheduled)
@@ -1629,6 +1286,12 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 
 			uu := tx.UpdateDocumentCommentStatusCalls()
 			require.Len(t, uu, c.Updated)
+
+			for _, u := range uu {
+				assert.Equal(t, documentCore.UserActor("u1"), u.Actor)
+				assert.Equal(t, _commentID, u.C.ID)
+			}
+
 			require.Len(t, cpt.calls, c.Changes)
 
 			if c.Changes > 0 {
@@ -1648,19 +1311,6 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			if c.RespCode == http.StatusOK {
 				assert.Contains(t, rec.Body.String(), _commentID.String())
 			}
-
-			if c.EntryType == "" {
-				return
-			}
-
-			assert.Equal(t, _commentID, tx.FetchNewestDocumentCommentRevisionCalls()[0].CommentID)
-			assertEntry(
-				t,
-				tx,
-				c.EntryType,
-				activity.NewTarget(activity.TargetKindCommentRevision, _revisionID.String()),
-				commentMetadata(_commentID),
-			)
 		})
 	}
 }
@@ -1673,61 +1323,45 @@ func Test_Handler_DeleteDocumentComment(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Tx         *TxMock
-		BeginErr   error
+		DB         *DBMock
 		NoSession  bool
 		OmitDoc    bool
 		RespCode   int
-		Begun      int
 		Fetched    int
 		Deleted    int
-		Newest     int
-		Entries    int
-		Committed  int
-		RolledBack int
 		ChangeType ChangeType
-		EntryType  activity.Type
 	}{
 		"No session in context": {
-			Tx:        &TxMock{},
+			DB:        &DBMock{},
 			NoSession: true,
 			RespCode:  http.StatusUnauthorized,
 		},
 		"Missing document ID parameter": {
-			Tx:       &TxMock{},
+			DB:       &DBMock{},
 			OmitDoc:  true,
 			RespCode: http.StatusNotFound,
 		},
-		"Error returned by DB.BeginTx": {
-			Tx:       &TxMock{},
-			BeginErr: assert.AnError,
-			RespCode: http.StatusInternalServerError,
-			Begun:    1,
-		},
-		"Error returned by Tx.FetchDocumentComment": {
-			Tx: &TxMock{
+
+		"Error returned by DB.FetchDocumentComment": {
+			DB: &DBMock{
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					return nil, assert.AnError
 				},
 			},
-			RespCode:   http.StatusInternalServerError,
-			Begun:      1,
-			Fetched:    1,
-			RolledBack: 1,
+			RespCode: http.StatusInternalServerError,
+			Fetched:  1,
 		},
 		"Not the comment author": {
-			Tx: &TxMock{
+			DB: &DBMock{
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					return storedComment("u2"), nil
 				},
 			},
-			RespCode:   http.StatusForbidden,
-			Begun:      1,
-			Fetched:    1,
-			RolledBack: 1,
+			RespCode: http.StatusForbidden,
+			Fetched:  1,
 		},
 		"Already deleted comment": {
-			Tx: &TxMock{
+			DB: &DBMock{
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					c := storedComment("u1", storedReply("u2"))
 					c.DeletedAt = null.TimeFrom(time.Now())
@@ -1735,102 +1369,38 @@ func Test_Handler_DeleteDocumentComment(t *testing.T) {
 					return c, nil
 				},
 			},
-			RespCode:   http.StatusNotFound,
-			Begun:      1,
-			Fetched:    1,
-			RolledBack: 1,
+			RespCode: http.StatusNotFound,
+			Fetched:  1,
 		},
-		"Error returned by Tx.DeleteDocumentComment": {
-			Tx: &TxMock{
+		"Error returned by DB.DeleteDocumentComment": {
+			DB: &DBMock{
 				FetchDocumentCommentFunc: stubComment(),
 				DeleteDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) error {
 					return assert.AnError
 				},
 			},
-			RespCode:   http.StatusInternalServerError,
-			Begun:      1,
-			Fetched:    1,
-			Deleted:    1,
-			RolledBack: 1,
+			RespCode: http.StatusInternalServerError,
+			Fetched:  1,
+			Deleted:  1,
 		},
-		"Error returned by Tx.FetchNewestDocumentCommentRevision": {
-			Tx: &TxMock{
-				FetchDocumentCommentFunc: stubComment(),
-				FetchNewestDocumentCommentRevisionFunc: func(context.Context, xid.ID, string) (commentCore.Revision, error) {
-					return commentCore.Revision{}, assert.AnError
-				},
-			},
-			RespCode:   http.StatusInternalServerError,
-			Begun:      1,
-			Fetched:    1,
-			Deleted:    1,
-			Newest:     1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			Tx: &TxMock{
-				FetchDocumentCommentFunc:               stubComment(),
-				FetchNewestDocumentCommentRevisionFunc: stubNewestRevision,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
-					return assert.AnError
-				},
-			},
-			RespCode:   http.StatusInternalServerError,
-			Begun:      1,
-			Fetched:    1,
-			Deleted:    1,
-			Newest:     1,
-			Entries:    1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.Commit": {
-			Tx: &TxMock{
-				FetchDocumentCommentFunc:               stubComment(),
-				FetchNewestDocumentCommentRevisionFunc: stubNewestRevision,
-				CommitFunc: func() error {
-					return assert.AnError
-				},
-			},
-			RespCode:   http.StatusInternalServerError,
-			Begun:      1,
-			Fetched:    1,
-			Deleted:    1,
-			Newest:     1,
-			Entries:    1,
-			Committed:  1,
-			RolledBack: 1,
-		},
+
 		"Successful deletion without replies": {
-			Tx: &TxMock{
-				FetchDocumentCommentFunc:               stubComment(),
-				FetchNewestDocumentCommentRevisionFunc: stubNewestRevision,
+			DB: &DBMock{
+				FetchDocumentCommentFunc: stubComment(),
 			},
 			RespCode:   http.StatusNoContent,
-			Begun:      1,
 			Fetched:    1,
 			Deleted:    1,
-			Newest:     1,
-			Entries:    1,
-			Committed:  1,
-			RolledBack: 1,
 			ChangeType: ChangeTypeDeleted,
-			EntryType:  activity.TypeCommentDeleted,
 		},
 		"Successful deletion keeps a thread with replies": {
-			Tx: &TxMock{
-				FetchDocumentCommentFunc:               stubComment(storedReply("u2")),
-				FetchNewestDocumentCommentRevisionFunc: stubNewestRevision,
+			DB: &DBMock{
+				FetchDocumentCommentFunc: stubComment(storedReply("u2")),
 			},
 			RespCode:   http.StatusNoContent,
-			Begun:      1,
 			Fetched:    1,
 			Deleted:    1,
-			Newest:     1,
-			Entries:    1,
-			Committed:  1,
-			RolledBack: 1,
 			ChangeType: ChangeTypeUpdated,
-			EntryType:  activity.TypeCommentDeleted,
 		},
 	}
 
@@ -1839,39 +1409,21 @@ func Test_Handler_DeleteDocumentComment(t *testing.T) {
 			t.Parallel()
 
 			cpt := &capturedChange{}
-			db := &DBMock{}
-			stubTx(db, c.Tx, c.BeginErr)
-			hdl := newTestHandler(db, &fakePublisher{}, cpt)
+			hdl := newTestHandler(c.DB, &fakePublisher{}, cpt)
 
 			rec := httptest.NewRecorder()
 
 			hdl.DeleteDocumentComment(rec, newRequest(http.MethodDelete, "", c.NoSession, c.OmitDoc, false, true))
 
 			assert.Equal(t, c.RespCode, rec.Code)
-			assert.Len(t, db.BeginTxCalls(), c.Begun)
-			assert.Len(t, c.Tx.FetchDocumentCommentCalls(), c.Fetched)
-			require.Len(t, c.Tx.DeleteDocumentCommentCalls(), c.Deleted)
-			require.Len(t, c.Tx.FetchNewestDocumentCommentRevisionCalls(), c.Newest)
-			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Entries)
-			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
-			assert.Len(t, c.Tx.RollbackCalls(), c.RolledBack)
+			assert.Len(t, c.DB.FetchDocumentCommentCalls(), c.Fetched)
+			require.Len(t, c.DB.DeleteDocumentCommentCalls(), c.Deleted)
 
 			if c.Deleted > 0 {
-				deleted := c.Tx.DeleteDocumentCommentCalls()[0]
+				deleted := c.DB.DeleteDocumentCommentCalls()[0]
 				assert.Equal(t, _commentID, deleted.ID)
 				assert.Equal(t, _documentID, deleted.DocumentID)
 				assert.Equal(t, "org1", deleted.OrganizationID)
-			}
-
-			if c.EntryType != "" {
-				assert.Equal(t, _commentID, c.Tx.FetchNewestDocumentCommentRevisionCalls()[0].CommentID)
-				assertEntry(
-					t,
-					c.Tx,
-					c.EntryType,
-					activity.NewTarget(activity.TargetKindCommentRevision, _revisionID.String()),
-					commentMetadata(_commentID),
-				)
 			}
 
 			if c.ChangeType == "" {
@@ -1900,21 +1452,13 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 
 	cc := map[string]struct {
 		DB             *DBMock
-		Tx             *TxMock
-		BeginErr       error
 		NoSession      bool
 		OmitReply      bool
 		RespCode       int
 		CommentFetched int
 		ReplyFetched   int
-		Begun          int
 		Deleted        int
-		Newest         int
-		Entries        int
-		Committed      int
-		RolledBack     int
 		ChangeType     ChangeType
-		EntryType      activity.Type
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -1958,23 +1502,11 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 			CommentFetched: 1,
 			ReplyFetched:   1,
 		},
-		"Error returned by DB.BeginTx": {
+
+		"Error returned by DB.DeleteDocumentCommentReply": {
 			DB: &DBMock{
 				FetchDocumentCommentFunc:      stubComment,
 				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			BeginErr:       assert.AnError,
-			RespCode:       http.StatusInternalServerError,
-			CommentFetched: 1,
-			ReplyFetched:   1,
-			Begun:          1,
-		},
-		"Error returned by Tx.DeleteDocumentCommentReply": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc:      stubComment,
-				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			Tx: &TxMock{
 				DeleteDocumentCommentReplyFunc: func(context.Context, xid.ID, xid.ID, string) error {
 					return assert.AnError
 				},
@@ -1982,86 +1514,19 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 			RespCode:       http.StatusInternalServerError,
 			CommentFetched: 1,
 			ReplyFetched:   1,
-			Begun:          1,
 			Deleted:        1,
-			RolledBack:     1,
 		},
-		"Error returned by Tx.FetchNewestDocumentCommentReplyRevision": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc:      stubComment,
-				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			Tx: &TxMock{
-				FetchNewestDocumentCommentReplyRevisionFunc: func(context.Context, xid.ID, string) (commentCore.ReplyRevision, error) {
-					return commentCore.ReplyRevision{}, assert.AnError
-				},
-			},
-			RespCode:       http.StatusInternalServerError,
-			CommentFetched: 1,
-			ReplyFetched:   1,
-			Begun:          1,
-			Deleted:        1,
-			Newest:         1,
-			RolledBack:     1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc:      stubComment,
-				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			Tx: &TxMock{
-				FetchNewestDocumentCommentReplyRevisionFunc: stubNewestReplyRevision,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
-					return assert.AnError
-				},
-			},
-			RespCode:       http.StatusInternalServerError,
-			CommentFetched: 1,
-			ReplyFetched:   1,
-			Begun:          1,
-			Deleted:        1,
-			Newest:         1,
-			Entries:        1,
-			RolledBack:     1,
-		},
-		"Error returned by Tx.Commit": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc:      stubComment,
-				FetchDocumentCommentReplyFunc: stubReply("u1"),
-			},
-			Tx: &TxMock{
-				FetchNewestDocumentCommentReplyRevisionFunc: stubNewestReplyRevision,
-				CommitFunc: func() error {
-					return assert.AnError
-				},
-			},
-			RespCode:       http.StatusInternalServerError,
-			CommentFetched: 1,
-			ReplyFetched:   1,
-			Begun:          1,
-			Deleted:        1,
-			Newest:         1,
-			Entries:        1,
-			Committed:      1,
-			RolledBack:     1,
-		},
+
 		"Successful deletion": {
 			DB: &DBMock{
 				FetchDocumentCommentFunc:      stubComment,
 				FetchDocumentCommentReplyFunc: stubReply("u1"),
 			},
-			Tx:             &TxMock{FetchNewestDocumentCommentReplyRevisionFunc: stubNewestReplyRevision},
 			RespCode:       http.StatusOK,
 			CommentFetched: 1,
 			ReplyFetched:   1,
-			Begun:          1,
 			Deleted:        1,
-			Newest:         1,
-			Entries:        1,
-			Committed:      1,
-			RolledBack:     1,
 			ChangeType:     ChangeTypeUpdated,
-			EntryType:      activity.TypeCommentReplyDeleted,
 		},
 		"Successful deletion of the last reply under a deleted comment": {
 			DB: &DBMock{
@@ -2073,18 +1538,11 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 				},
 				FetchDocumentCommentReplyFunc: stubReply("u1"),
 			},
-			Tx:             &TxMock{FetchNewestDocumentCommentReplyRevisionFunc: stubNewestReplyRevision},
 			RespCode:       http.StatusOK,
 			CommentFetched: 1,
 			ReplyFetched:   1,
-			Begun:          1,
 			Deleted:        1,
-			Newest:         1,
-			Entries:        1,
-			Committed:      1,
-			RolledBack:     1,
 			ChangeType:     ChangeTypeDeleted,
-			EntryType:      activity.TypeCommentReplyDeleted,
 		},
 	}
 
@@ -2092,7 +1550,6 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tx := stubTx(c.DB, c.Tx, c.BeginErr)
 			cpt := &capturedChange{}
 			hdl := newTestHandler(c.DB, &fakePublisher{}, cpt)
 
@@ -2103,29 +1560,13 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 			assert.Equal(t, c.RespCode, rec.Code)
 			assert.Len(t, c.DB.FetchDocumentCommentCalls(), c.CommentFetched)
 			assert.Len(t, c.DB.FetchDocumentCommentReplyCalls(), c.ReplyFetched)
-			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
-			require.Len(t, tx.DeleteDocumentCommentReplyCalls(), c.Deleted)
-			require.Len(t, tx.FetchNewestDocumentCommentReplyRevisionCalls(), c.Newest)
-			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
-			assert.Len(t, tx.CommitCalls(), c.Committed)
-			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
+			require.Len(t, c.DB.DeleteDocumentCommentReplyCalls(), c.Deleted)
 
 			if c.Deleted > 0 {
-				deleted := tx.DeleteDocumentCommentReplyCalls()[0]
+				deleted := c.DB.DeleteDocumentCommentReplyCalls()[0]
 				assert.Equal(t, _replyID, deleted.ID)
 				assert.Equal(t, _commentID, deleted.CommentID)
 				assert.Equal(t, "org1", deleted.OrganizationID)
-			}
-
-			if c.EntryType != "" {
-				assert.Equal(t, _replyID, tx.FetchNewestDocumentCommentReplyRevisionCalls()[0].ReplyID)
-				assertEntry(
-					t,
-					tx,
-					c.EntryType,
-					activity.NewTarget(activity.TargetKindReplyRevision, _revisionID.String()),
-					replyMetadata(_replyID),
-				)
 			}
 
 			if c.ChangeType == "" {

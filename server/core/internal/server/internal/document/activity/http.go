@@ -1,4 +1,4 @@
-// Package activity provides HTTP handlers for branch activity logs.
+// Package activity provides HTTP handlers for document activity logs.
 package activity
 
 import (
@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	activityCore "github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -27,8 +28,9 @@ func NewHandler(log *slog.Logger, db DB) *Handler {
 	}
 }
 
-// FetchDocumentActivity handles the listing of a page of a branch's
-// activity log.
+// FetchDocumentActivity handles the listing of a page of a document's
+// activity log. A document the user cannot view is left out of the entries
+// that point at it.
 func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.RequireSession(h.log, w, r)
 	if !ok {
@@ -53,21 +55,20 @@ func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	branchID, err := httpserver.ExtractNamedID(r, "branchId")
+	page, err := h.db.FetchDocumentActivity(r.Context(), id, session.ActiveOrganizationID, qr)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	if err = h.db.CheckDocumentBranchExists(r.Context(), id, branchID, session.ActiveOrganizationID); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
+	if refs := page.Refs(); len(refs.Documents) > 0 {
+		visible, _, err := access.FetchViewableDocuments(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+		if err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
 
-	page, err := h.db.FetchDocumentActivityEntries(r.Context(), id, branchID, session.ActiveOrganizationID, qr)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
+		refs.HideDocuments(visible)
 	}
 
 	httpserver.Respond(h.log, w, page, http.StatusOK)
@@ -78,16 +79,13 @@ func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) 
 //
 //go:generate ../../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	// CheckDocumentBranchExists should check if a branch exists in the
-	// given document of the organization.
-	CheckDocumentBranchExists(ctx context.Context, docID, branchID xid.ID, organizationID string) error
+	access.DB
 
-	// FetchDocumentActivityEntries should fetch a page of the branch's
-	// entries and the document's entries without a branch, newest first.
-	FetchDocumentActivityEntries(
+	// FetchDocumentActivity should fetch a page of the document's log, with
+	// the names of what its entries point at.
+	FetchDocumentActivity(
 		ctx context.Context,
 		documentID xid.ID,
-		branchID xid.ID,
 		organizationID string,
 		qr activityCore.Query,
 	) (activityCore.Page, error)

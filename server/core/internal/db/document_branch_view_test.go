@@ -264,7 +264,7 @@ func Test_agent_FetchRecentlyViewedDocuments(t *testing.T) {
 
 			view(t, db, user, search.ViewFromAll, docs[0], docs[1])
 
-			require.NoError(t, db.DeleteDocumentBranchByID(t.Context(), docs[0].BranchID, docs[0].OrganizationID))
+			require.NoError(t, db.DeleteDocumentBranch(t.Context(), document.SystemActor(), *docs[0]))
 
 			return tcase{
 				UserID:         user,

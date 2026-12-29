@@ -8,7 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/assistant"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 )
 
 // server builds the MCP server for one request's identity: the tools
@@ -53,7 +53,7 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		return srv
 	}
 
-	set := h.man.ToolSet(session.OrganizationID, activity.MCPActor(session.UserID, session.ClientID))
+	set := h.man.ToolSet(session.OrganizationID, document.MCPActor(session.UserID, session.ClientID))
 
 	for _, e := range set.Entries() {
 		// a tool no scope grants is not offered: an internal one addresses

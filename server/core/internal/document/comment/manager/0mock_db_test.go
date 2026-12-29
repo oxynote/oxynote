@@ -9,6 +9,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
 
@@ -22,6 +23,12 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
+//			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
+//				panic("mock out the BeginTx method")
+//			},
+//			DeleteDocumentCommentsByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) (int, error) {
+//				panic("mock out the DeleteDocumentCommentsByBranchID method")
+//			},
 //			FetchDocumentBranchUnsafeFunc: func(ctx context.Context, docID xid.ID, branchID xid.ID) (*document.Document, error) {
 //				panic("mock out the FetchDocumentBranchUnsafe method")
 //			},
@@ -31,8 +38,8 @@ var _ DB = &DBMock{}
 //			FetchOpenDocumentCommentsUnsafeFunc: func(ctx context.Context, documentID xid.ID) ([]comment.Comment, error) {
 //				panic("mock out the FetchOpenDocumentCommentsUnsafe method")
 //			},
-//			UpdateDocumentCommentDetachedAtFunc: func(ctx context.Context, c comment.Comment) (bool, error) {
-//				panic("mock out the UpdateDocumentCommentDetachedAt method")
+//			UpdateDocumentCommentAnchorFunc: func(ctx context.Context, c comment.Comment) error {
+//				panic("mock out the UpdateDocumentCommentAnchor method")
 //			},
 //		}
 //
@@ -41,6 +48,12 @@ var _ DB = &DBMock{}
 //
 //	}
 type DBMock struct {
+	// BeginTxFunc mocks the BeginTx method.
+	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
+
+	// DeleteDocumentCommentsByBranchIDFunc mocks the DeleteDocumentCommentsByBranchID method.
+	DeleteDocumentCommentsByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) (int, error)
+
 	// FetchDocumentBranchUnsafeFunc mocks the FetchDocumentBranchUnsafe method.
 	FetchDocumentBranchUnsafeFunc func(ctx context.Context, docID xid.ID, branchID xid.ID) (*document.Document, error)
 
@@ -50,11 +63,25 @@ type DBMock struct {
 	// FetchOpenDocumentCommentsUnsafeFunc mocks the FetchOpenDocumentCommentsUnsafe method.
 	FetchOpenDocumentCommentsUnsafeFunc func(ctx context.Context, documentID xid.ID) ([]comment.Comment, error)
 
-	// UpdateDocumentCommentDetachedAtFunc mocks the UpdateDocumentCommentDetachedAt method.
-	UpdateDocumentCommentDetachedAtFunc func(ctx context.Context, c comment.Comment) (bool, error)
+	// UpdateDocumentCommentAnchorFunc mocks the UpdateDocumentCommentAnchor method.
+	UpdateDocumentCommentAnchorFunc func(ctx context.Context, c comment.Comment) error
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// BeginTx holds details about calls to the BeginTx method.
+		BeginTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
+		// DeleteDocumentCommentsByBranchID holds details about calls to the DeleteDocumentCommentsByBranchID method.
+		DeleteDocumentCommentsByBranchID []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchDocumentBranchUnsafe holds details about calls to the FetchDocumentBranchUnsafe method.
 		FetchDocumentBranchUnsafe []struct {
 			// Ctx is the ctx argument value.
@@ -78,18 +105,100 @@ type DBMock struct {
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
 		}
-		// UpdateDocumentCommentDetachedAt holds details about calls to the UpdateDocumentCommentDetachedAt method.
-		UpdateDocumentCommentDetachedAt []struct {
+		// UpdateDocumentCommentAnchor holds details about calls to the UpdateDocumentCommentAnchor method.
+		UpdateDocumentCommentAnchor []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// C is the c argument value.
 			C comment.Comment
 		}
 	}
-	lockFetchDocumentBranchUnsafe       sync.RWMutex
-	lockFetchDocumentBranchesUnsafe     sync.RWMutex
-	lockFetchOpenDocumentCommentsUnsafe sync.RWMutex
-	lockUpdateDocumentCommentDetachedAt sync.RWMutex
+	lockBeginTx                          sync.RWMutex
+	lockDeleteDocumentCommentsByBranchID sync.RWMutex
+	lockFetchDocumentBranchUnsafe        sync.RWMutex
+	lockFetchDocumentBranchesUnsafe      sync.RWMutex
+	lockFetchOpenDocumentCommentsUnsafe  sync.RWMutex
+	lockUpdateDocumentCommentAnchor      sync.RWMutex
+}
+
+// BeginTx calls BeginTxFunc.
+func (mock *DBMock) BeginTx(ctx context.Context) (sqlutil.Tx, error) {
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockBeginTx.Lock()
+	mock.calls.BeginTx = append(mock.calls.BeginTx, callInfo)
+	mock.lockBeginTx.Unlock()
+	if mock.BeginTxFunc == nil {
+		var (
+			txOut  sqlutil.Tx
+			errOut error
+		)
+		return txOut, errOut
+	}
+	return mock.BeginTxFunc(ctx)
+}
+
+// BeginTxCalls gets all the calls that were made to BeginTx.
+// Check the length with:
+//
+//	len(mockedDB.BeginTxCalls())
+func (mock *DBMock) BeginTxCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockBeginTx.RLock()
+	calls = mock.calls.BeginTx
+	mock.lockBeginTx.RUnlock()
+	return calls
+}
+
+// DeleteDocumentCommentsByBranchID calls DeleteDocumentCommentsByBranchIDFunc.
+func (mock *DBMock) DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (int, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		BranchID       xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		BranchID:       branchID,
+		OrganizationID: organizationID,
+	}
+	mock.lockDeleteDocumentCommentsByBranchID.Lock()
+	mock.calls.DeleteDocumentCommentsByBranchID = append(mock.calls.DeleteDocumentCommentsByBranchID, callInfo)
+	mock.lockDeleteDocumentCommentsByBranchID.Unlock()
+	if mock.DeleteDocumentCommentsByBranchIDFunc == nil {
+		var (
+			nOut   int
+			errOut error
+		)
+		return nOut, errOut
+	}
+	return mock.DeleteDocumentCommentsByBranchIDFunc(ctx, branchID, organizationID)
+}
+
+// DeleteDocumentCommentsByBranchIDCalls gets all the calls that were made to DeleteDocumentCommentsByBranchID.
+// Check the length with:
+//
+//	len(mockedDB.DeleteDocumentCommentsByBranchIDCalls())
+func (mock *DBMock) DeleteDocumentCommentsByBranchIDCalls() []struct {
+	Ctx            context.Context
+	BranchID       xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		BranchID       xid.ID
+		OrganizationID string
+	}
+	mock.lockDeleteDocumentCommentsByBranchID.RLock()
+	calls = mock.calls.DeleteDocumentCommentsByBranchID
+	mock.lockDeleteDocumentCommentsByBranchID.RUnlock()
+	return calls
 }
 
 // FetchDocumentBranchUnsafe calls FetchDocumentBranchUnsafeFunc.
@@ -216,8 +325,8 @@ func (mock *DBMock) FetchOpenDocumentCommentsUnsafeCalls() []struct {
 	return calls
 }
 
-// UpdateDocumentCommentDetachedAt calls UpdateDocumentCommentDetachedAtFunc.
-func (mock *DBMock) UpdateDocumentCommentDetachedAt(ctx context.Context, c comment.Comment) (bool, error) {
+// UpdateDocumentCommentAnchor calls UpdateDocumentCommentAnchorFunc.
+func (mock *DBMock) UpdateDocumentCommentAnchor(ctx context.Context, c comment.Comment) error {
 	callInfo := struct {
 		Ctx context.Context
 		C   comment.Comment
@@ -225,24 +334,23 @@ func (mock *DBMock) UpdateDocumentCommentDetachedAt(ctx context.Context, c comme
 		Ctx: ctx,
 		C:   c,
 	}
-	mock.lockUpdateDocumentCommentDetachedAt.Lock()
-	mock.calls.UpdateDocumentCommentDetachedAt = append(mock.calls.UpdateDocumentCommentDetachedAt, callInfo)
-	mock.lockUpdateDocumentCommentDetachedAt.Unlock()
-	if mock.UpdateDocumentCommentDetachedAtFunc == nil {
+	mock.lockUpdateDocumentCommentAnchor.Lock()
+	mock.calls.UpdateDocumentCommentAnchor = append(mock.calls.UpdateDocumentCommentAnchor, callInfo)
+	mock.lockUpdateDocumentCommentAnchor.Unlock()
+	if mock.UpdateDocumentCommentAnchorFunc == nil {
 		var (
-			bOut   bool
 			errOut error
 		)
-		return bOut, errOut
+		return errOut
 	}
-	return mock.UpdateDocumentCommentDetachedAtFunc(ctx, c)
+	return mock.UpdateDocumentCommentAnchorFunc(ctx, c)
 }
 
-// UpdateDocumentCommentDetachedAtCalls gets all the calls that were made to UpdateDocumentCommentDetachedAt.
+// UpdateDocumentCommentAnchorCalls gets all the calls that were made to UpdateDocumentCommentAnchor.
 // Check the length with:
 //
-//	len(mockedDB.UpdateDocumentCommentDetachedAtCalls())
-func (mock *DBMock) UpdateDocumentCommentDetachedAtCalls() []struct {
+//	len(mockedDB.UpdateDocumentCommentAnchorCalls())
+func (mock *DBMock) UpdateDocumentCommentAnchorCalls() []struct {
 	Ctx context.Context
 	C   comment.Comment
 } {
@@ -250,8 +358,8 @@ func (mock *DBMock) UpdateDocumentCommentDetachedAtCalls() []struct {
 		Ctx context.Context
 		C   comment.Comment
 	}
-	mock.lockUpdateDocumentCommentDetachedAt.RLock()
-	calls = mock.calls.UpdateDocumentCommentDetachedAt
-	mock.lockUpdateDocumentCommentDetachedAt.RUnlock()
+	mock.lockUpdateDocumentCommentAnchor.RLock()
+	calls = mock.calls.UpdateDocumentCommentAnchor
+	mock.lockUpdateDocumentCommentAnchor.RUnlock()
 	return calls
 }

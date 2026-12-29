@@ -9,7 +9,6 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
@@ -42,7 +41,7 @@ type ImportInput struct {
 // ImportDocuments creates the pages of an upload, stores their files and
 // returns what it created. It runs on its own clock, since reading the
 // upload may have used up the deadline of ctx.
-func (m *Manager) ImportDocuments(ctx context.Context, actor activity.Actor, organizationID string, inp ImportInput) (markdown.Import, error) {
+func (m *Manager) ImportDocuments(ctx context.Context, actor document.Actor, organizationID string, inp ImportInput) (markdown.Import, error) {
 	ctx = context.WithoutCancel(ctx)
 
 	imp, err := m.createImport(ctx, actor, organizationID, inp)
@@ -62,7 +61,7 @@ func (m *Manager) ImportDocuments(ctx context.Context, actor activity.Actor, org
 }
 
 // createImport plans an import and creates its pages.
-func (m *Manager) createImport(ctx context.Context, actor activity.Actor, organizationID string, inp ImportInput) (markdown.Import, error) {
+func (m *Manager) createImport(ctx context.Context, actor document.Actor, organizationID string, inp ImportInput) (markdown.Import, error) {
 	ctx, cancel := context.WithTimeout(ctx, _importTimeout)
 	defer cancel()
 
@@ -104,7 +103,7 @@ func (m *Manager) createImport(ctx context.Context, actor activity.Actor, organi
 
 // insertImport writes the pages of an import with their tags, and puts the
 // page that holds them first among its siblings.
-func (m *Manager) insertImport(ctx context.Context, actor activity.Actor, imp *markdown.Import) error {
+func (m *Manager) insertImport(ctx context.Context, actor document.Actor, imp *markdown.Import) error {
 	root := imp.Documents[0]
 
 	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
@@ -138,7 +137,7 @@ func (m *Manager) insertImport(ctx context.Context, actor activity.Actor, imp *m
 // assignTags gives the pages of an import the tags they name. A name with
 // no tag becomes one when the user may create tags, and is reported as a
 // loss otherwise.
-func assignTags(ctx context.Context, tx Tx, actor activity.Actor, organizationID string, imp *markdown.Import) error {
+func assignTags(ctx context.Context, tx Tx, actor document.Actor, organizationID string, imp *markdown.Import) error {
 	if len(imp.Tags) == 0 {
 		return nil
 	}

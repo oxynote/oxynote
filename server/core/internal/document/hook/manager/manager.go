@@ -11,9 +11,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
@@ -222,7 +220,15 @@ func (m *Manager) processHook(ctx context.Context, ps *ProcessingState, h hook.H
 
 	prev := h
 
-	if !m.runHook(ctx, doc, &h) {
+	m.runHook(ctx, doc, &h)
+
+	summary := m.summarize(prev, h)
+
+	if err := m.db.UpdateDocumentHook(ctx, document.SystemActor(), prev, h, summary); err != nil {
+		m.log.With("hook_id", h.ID).
+			With("error", err).
+			Error("updating document hook")
+
 		m.undoSetup(ctx, prev, h)
 
 		return
@@ -232,12 +238,11 @@ func (m *Manager) processHook(ctx context.Context, ps *ProcessingState, h hook.H
 		m.changeCallback(h)
 	}
 
-	m.notifyTransition(ctx, prev, h)
+	m.notifyTransition(ctx, prev, h, summary)
 }
 
-// runHook marks or lifts the hook's soft deletion, processes the hook and
-// stores the result. It reports whether the result was stored.
-func (m *Manager) runHook(ctx context.Context, doc *document.Document, h *hook.Hook) bool {
+// runHook marks or lifts the hook's soft deletion and processes the hook.
+func (m *Manager) runHook(ctx context.Context, doc *document.Document, h *hook.Hook) {
 	if h.BlockID.Valid {
 		hasBlock := doc.Content.HasBlock(h.BlockID.String)
 
@@ -250,24 +255,16 @@ func (m *Manager) runHook(ctx context.Context, doc *document.Document, h *hook.H
 
 	// a soft-deleted hook's block is gone, so its result describes nothing.
 	// The mark is still stored, since it starts the retention clock.
-	if !h.SoftDeletedAt.Valid {
-		if err := h.Process(ctx, m.input(h.OrganizationID.String)); err != nil {
-			// a failed run keeps the stored triggered flag and state.
-			m.log.With("hook_id", h.ID).
-				With("error", err).
-				Error("processing document hook")
-		}
+	if h.SoftDeletedAt.Valid {
+		return
 	}
 
-	if err := m.db.UpdateDocumentHook(ctx, *h); err != nil {
+	if err := h.Process(ctx, m.input(h.OrganizationID.String)); err != nil {
+		// a failed run keeps the stored triggered flag and state.
 		m.log.With("hook_id", h.ID).
 			With("error", err).
-			Error("updating document hook")
-
-		return false
+			Error("processing document hook")
 	}
-
-	return true
 }
 
 // fetchDocument returns the hook's document, cached by branch. A
@@ -308,7 +305,7 @@ func (m *Manager) deleteHook(ctx context.Context, h hook.Hook) bool {
 		return false
 	}
 
-	if err := m.db.DeleteDocumentHook(ctx, h.ID); err != nil {
+	if err := m.db.ReclaimDocumentHook(ctx, h.ID); err != nil {
 		m.log.With("hook_id", h.ID).
 			With("error", err).
 			Error("deleting hook from db")
@@ -319,18 +316,33 @@ func (m *Manager) deleteHook(ctx context.Context, h hook.Hook) bool {
 	return true
 }
 
-// notifyTransition records and tells the document's maintainers when an
-// active hook triggers, or when a hook can no longer check its target.
-// Both fire on the transition only.
-func (m *Manager) notifyTransition(ctx context.Context, prev, h hook.Hook) {
-	var (
-		core notification.Core
-		tp   activity.Type
-	)
+// summarize returns what the hook found when it triggered since prev. A
+// trigger is still stored and announced without it.
+func (m *Manager) summarize(prev, h hook.Hook) any {
+	if h.TransitionFrom(prev) != hook.TransitionTriggered {
+		return nil
+	}
 
-	switch {
-	case prev.Status == processor.StatusActive && h.Status != processor.StatusActive:
-		tp = activity.TypeHookNeedsAttention
+	summary, err := h.Summary()
+	if err != nil {
+		m.log.Warn(
+			"cannot summarize hook run",
+			slog.String("hook_id", h.ID.String()),
+			slog.String("error", err.Error()),
+		)
+	}
+
+	return summary
+}
+
+// notifyTransition tells the document's maintainers when an active hook
+// triggers, or when a hook can no longer check its target. Both fire on
+// the transition only.
+func (m *Manager) notifyTransition(ctx context.Context, prev, h hook.Hook, summary any) {
+	var core notification.Core
+
+	switch h.TransitionFrom(prev) {
+	case hook.TransitionNeedsAttention:
 		core = notification.NewDocumentHookNeedsAttentionNotification(
 			h.DocumentID.V,
 			h.Type,
@@ -339,18 +351,7 @@ func (m *Manager) notifyTransition(ctx context.Context, prev, h hook.Hook) {
 			h.Status,
 			h.Settings,
 		)
-	case h.Status == processor.StatusActive && !prev.Triggered && h.Triggered:
-		summary, err := h.Summary()
-		if err != nil {
-			// the notification still goes out without the summary.
-			m.log.Warn(
-				"cannot summarize hook run",
-				slog.String("hook_id", h.ID.String()),
-				slog.String("error", err.Error()),
-			)
-		}
-
-		tp = activity.TypeHookTriggered
+	case hook.TransitionTriggered:
 		core = notification.NewDocumentHookTriggeredNotification(
 			h.DocumentID.V,
 			h.Type,
@@ -359,18 +360,8 @@ func (m *Manager) notifyTransition(ctx context.Context, prev, h hook.Hook) {
 			h.Settings,
 			summary,
 		)
-	default:
+	case hook.TransitionNone:
 		return
-	}
-
-	// a transition follows a run that is already stored, so its entry is
-	// written after the run, as the notification is sent after it.
-	if h.BranchID.Valid {
-		if err := m.db.InsertDocumentActivityEntries(ctx, activity.NewHookEntry(activity.SystemActor(), tp, h)); err != nil {
-			m.log.With("hook_id", h.ID).
-				With("error", err).
-				Error("cannot record hook transition")
-		}
 	}
 
 	maintainers, err := m.db.FetchDocumentMaintainers(ctx, h.DocumentID.V, h.OrganizationID.String)
@@ -425,11 +416,13 @@ type DB interface {
 	// FetchDocumentHooksByBranchID should fetch the hooks of a branch.
 	FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.ID, organizationID string) ([]hook.Hook, error)
 
-	// UpdateDocumentHook should update the given document hook in the database.
-	UpdateDocumentHook(ctx context.Context, hk hook.Hook) error
+	// UpdateDocumentHook should store a hook and record what the actor
+	// changed and what became of the hook.
+	UpdateDocumentHook(ctx context.Context, actor document.Actor, before, after hook.Hook, summary any) error
 
-	// DeleteDocumentHook should delete the document hook for the given id.
-	DeleteDocumentHook(ctx context.Context, id xid.ID) error
+	// ReclaimDocumentHook should delete a hook whose block, branch or
+	// document is gone, without recording it.
+	ReclaimDocumentHook(ctx context.Context, id xid.ID) error
 
 	// FetchDocumentBranch should fetch a document joined against one of its
 	// own branches.
@@ -441,9 +434,6 @@ type DB interface {
 
 	// FetchDocumentMaintainers should fetch the document maintainers.
 	FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
-
-	// InsertDocumentActivityEntries should insert the activity entries.
-	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
 }
 
 // Tx is the transaction a hook write runs in, with its history record.
@@ -452,14 +442,16 @@ type DB interface {
 type Tx interface {
 	sqlutil.Tx
 
-	// InsertDocumentHook should insert the document hook.
-	InsertDocumentHook(ctx context.Context, hk hook.Hook) error
+	// InsertDocumentHook should insert the document hook and record it, with
+	// what a hook that triggered right away found.
+	InsertDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error
 
-	// UpdateDocumentHook should update the document hook.
-	UpdateDocumentHook(ctx context.Context, hk hook.Hook) error
+	// UpdateDocumentHook should store a hook and record what the actor
+	// changed and what became of the hook.
+	UpdateDocumentHook(ctx context.Context, actor document.Actor, before, after hook.Hook, summary any) error
 
-	// DeleteDocumentHook should delete the document hook for the given id.
-	DeleteDocumentHook(ctx context.Context, id xid.ID) error
+	// DeleteDocumentHook should delete a hook a user removed and record it.
+	DeleteDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook) error
 
 	// RecordDocumentBranchHistoryEntry should record the branch as it
 	// stands, with its hooks, and return the id of the entry that holds
@@ -471,20 +463,6 @@ type Tx interface {
 		by null.String,
 		boundary bool,
 	) (xid.ID, error)
-
-	// InsertDocumentActivityEntries should insert the activity entries.
-	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
-}
-
-// CopyTx is the part of a caller's transaction CopyHooks runs in.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal CopyTx copy_tx
-type CopyTx interface {
-	// FetchDocumentHooksByBranchID should fetch the hooks of a branch.
-	FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.ID, organizationID string) ([]hook.Hook, error)
-
-	// InsertDocumentHook should insert the document hook.
-	InsertDocumentHook(ctx context.Context, hk hook.Hook) error
 }
 
 // Flusher stores what the editors of a branch hold.

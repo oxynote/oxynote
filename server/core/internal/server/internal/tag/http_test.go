@@ -12,7 +12,6 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -1062,7 +1061,7 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 		"Error returned by DB.AssignBranchTag": {
 			DB: &DBMock{
 				FetchDocumentBranchFunc: stubBranch(false, nil),
-				AssignBranchTagFunc:     func(context.Context, activity.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
+				AssignBranchTagFunc:     func(context.Context, documentCore.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
@@ -1118,7 +1117,7 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 
 			if c.Writes > 0 {
 				call := c.DB.AssignBranchTagCalls()[0]
-				assert.Equal(t, activity.UserActor("u1"), call.Actor)
+				assert.Equal(t, documentCore.UserActor("u1"), call.Actor)
 				assert.Equal(t, _documentID, call.Doc.ID)
 				assert.Equal(t, _branchID, call.Doc.BranchID)
 				assert.Equal(t, _tagID, call.TagID)
@@ -1212,7 +1211,7 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 		"Error returned by DB.UnassignBranchTag": {
 			DB: &DBMock{
 				FetchDocumentBranchFunc: stubBranch(false, nil),
-				UnassignBranchTagFunc:   func(context.Context, activity.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
+				UnassignBranchTagFunc:   func(context.Context, documentCore.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
@@ -1269,7 +1268,7 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 
 			if c.Writes > 0 {
 				call := c.DB.UnassignBranchTagCalls()[0]
-				assert.Equal(t, activity.UserActor("u1"), call.Actor)
+				assert.Equal(t, documentCore.UserActor("u1"), call.Actor)
 				assert.Equal(t, _documentID, call.Doc.ID)
 				assert.Equal(t, _branchID, call.Doc.BranchID)
 				assert.Equal(t, _tagID, call.TagID)

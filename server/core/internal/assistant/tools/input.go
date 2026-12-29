@@ -16,7 +16,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -139,7 +138,7 @@ type Deps struct {
 
 	// actor is who the session's writes are credited to in the activity
 	// log: the assistant or an MCP client, acting for the user.
-	actor activity.Actor
+	actor document.Actor
 }
 
 // NewDeps creates a fresh instance of Deps. Only the notifiers may be nil.
@@ -159,7 +158,7 @@ func NewDeps(
 	offload OffloadReader,
 	bases BaseStore,
 	orgID string,
-	actor activity.Actor,
+	actor document.Actor,
 ) *Deps {
 	return &Deps{
 		log: log.With(
@@ -1654,12 +1653,12 @@ type TagDB interface {
 	// AssignBranchTag should make a document's branch carry a tag and record
 	// the change. Assigning a tag the branch already carries should change
 	// nothing.
-	AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 
 	// UnassignBranchTag should stop a document's branch carrying a tag and
 	// record the change. Removing a tag the branch does not carry should
 	// change nothing.
-	UnassignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	UnassignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 }
 
 // HookDB is the freshness hooks on a document's branches as the tools
@@ -1686,20 +1685,20 @@ type Tx interface {
 //go:generate ../../../scripts/codegen/mock -t internal DocumentManager document_manager
 type DocumentManager interface {
 	// CreateDocument should store a new document first among its siblings.
-	CreateDocument(ctx context.Context, actor activity.Actor, doc document.Document) error
+	CreateDocument(ctx context.Context, actor document.Actor, doc document.Document) error
 
 	// MoveDocument should put a document under a parent. Without a sort
 	// index it should go last under a new one.
 	MoveDocument(
 		ctx context.Context,
-		actor activity.Actor,
+		actor document.Actor,
 		doc document.Document,
 		parentID null.Value[xid.ID],
 		sortIndex null.Value[int],
 	) error
 
 	// DeleteDocument should remove a document with everything below it.
-	DeleteDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
+	DeleteDocument(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error
 }
 
 // HookManager runs hook writes.
@@ -1708,19 +1707,19 @@ type DocumentManager interface {
 type HookManager interface {
 	// CreateHook should create the hook on the branch of the document,
 	// credited to the actor.
-	CreateHook(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error)
+	CreateHook(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error)
 
 	// UpdateHook should replace the settings of the document's hook,
 	// credited to the actor, and return the stored hook.
-	UpdateHook(ctx context.Context, id, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor activity.Actor) (*hook.Hook, error)
+	UpdateHook(ctx context.Context, id, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor document.Actor) (*hook.Hook, error)
 
 	// DeleteHook should tear the document's hook down and remove it,
 	// credited to the actor.
-	DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) error
+	DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor document.Actor) error
 
 	// ResetHook should reset the document's hook, credited to the actor,
 	// and return the stored hook.
-	ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error)
+	ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor document.Actor) (*hook.Hook, error)
 }
 
 // VariableManager runs the variable reads and writes and announces the
@@ -1808,7 +1807,7 @@ type EditApplier interface {
 	// for the (documentID, branchID) document and return the per-op
 	// outcome. A tool's writes are a person's, never core's own, so
 	// this package always asks for an ordinary one.
-	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
+	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, actor document.Actor, system bool) (edit.Result, error)
 
 	// Flush should have the realtime service store what the editors of
 	// the branch hold, returning once core has it.

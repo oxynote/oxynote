@@ -20,7 +20,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/memkit"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -58,7 +57,7 @@ func stubSet(db *toolsMock.DB) *tools.Set {
 		nil,
 		memkit.NewValueStore[document.RootBlock](time.Hour),
 		"org1",
-		activity.MCPActor("user1", "client1"),
+		document.MCPActor("user1", "client1"),
 	))
 }
 
@@ -477,7 +476,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				ToolSetFunc: func(string, activity.Actor) *tools.Set {
+				ToolSetFunc: func(string, document.Actor) *tools.Set {
 					return stubSet(&toolsMock.DB{})
 				},
 			}
@@ -515,7 +514,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			for _, call := range toolSetCalls {
 				assert.Equal(t, "org1", call.OrgID)
-				assert.Equal(t, activity.MCPActor("user1", "client1"), call.Actor)
+				assert.Equal(t, document.MCPActor("user1", "client1"), call.Actor)
 			}
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)

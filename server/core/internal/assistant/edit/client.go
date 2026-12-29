@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/rs/xid"
 )
 
@@ -67,18 +67,30 @@ func (c *Client) Apply(
 	ctx context.Context,
 	documentID, branchID xid.ID,
 	ops []Operation,
-	actor activity.Actor,
+	actor document.Actor,
 	system bool,
 ) (Result, error) {
 	if len(ops) == 0 {
 		return Result{}, nil
 	}
 
+	// an actor leaves its client out of JSON, but the persist of these edits
+	// has to name it.
+	type clientActor struct {
+		document.Actor
+
+		ClientID null.String `json:"clientId"`
+	}
+
 	body, err := json.Marshal(struct {
-		Operations []Operation    `json:"operations"`
-		Actor      activity.Actor `json:"actor"`
-		System     bool           `json:"system"`
-	}{Operations: ops, Actor: actor, System: system})
+		Operations []Operation `json:"operations"`
+		Actor      clientActor `json:"actor"`
+		System     bool        `json:"system"`
+	}{
+		Operations: ops,
+		Actor:      clientActor{Actor: actor, ClientID: actor.ClientID},
+		System:     system,
+	})
 	if err != nil {
 		return Result{}, fmt.Errorf("marshaling operations: %w", err)
 	}

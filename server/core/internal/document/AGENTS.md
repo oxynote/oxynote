@@ -32,7 +32,7 @@ reads it and its hooks, in the transaction that wrote the change.
 - Hook create, update and delete flush the branch, then record an entry
   in their transaction. Reset does not.
 - Create, duplicate, fork and merge write a **boundary** entry that never
-  aggregates, written after `CopyHooks` so it lists the copies.
+  aggregates, written after the hooks are copied, to list them.
 - Entries pin the files they reference, so the `DB_*HISTORY*` limits
   decide how long a removed image survives. Retention keeps each branch's
   newest entry past the limit, because it is the state the oldest kept
@@ -40,9 +40,14 @@ reads it and its hooks, in the transaction that wrote the change.
 
 ## Activity
 
-A change to a document, branch, review, comment, tag, hook or page rules
-writes its `activity` entry in the transaction that makes it. Sweeps,
-document deletes and copied rules write none.
+The db method that makes a change also writes its `activity` entry. Only
+content saves and detached comments use a separate `Record*` call, in the
+same transaction. Reorders, document deletes, comment edits and deletes,
+new or copied rules and cleanup write none.
+
+An entry saves the values a change had and other things by id, named on
+read. Tags and teams keep a name for deletes. Entries and comments
+outlive their branch, so they have no key to it.
 
 ## Files and hooks
 
@@ -51,9 +56,8 @@ is a nanoid the editor mints per upload, or core per imported file, not
 the block uid, and an id that already has a row is refused with 409, so a
 history entry keeps its object when a block's file is replaced. `GET
 /api/documents/{id}/files/{fileId}-{fileName}` cuts the 21-char nanoid off
-the front and ignores the name. The key is an S3 object key or a path
-under the storage directory (`internal/storage/{s3,fs}`). Reclamation is
-by sweep, never by a request handler:
+the front and ignores the name. Reclamation is by sweep, never by a
+request handler:
 
 - **The row outlives its owner.** `document_files` and `document_hooks`
   reference documents, branches and organizations with `ON DELETE SET
@@ -66,8 +70,8 @@ by sweep, never by a request handler:
   are stamped `unreferenced_at` and deleted a day later; NULL-FK rows skip
   the wait; files younger than a day are never touched.
 - `hook/manager` does the same for hooks, calling `Hook.Delete` before
-  dropping a row with a NULL FK. A merge detaches the target's hooks
-  (`DetachDocumentHooksByBranchID`) rather than soft-deleting them.
+  dropping a row with a NULL FK. A merge detaches the
+  target's hooks.
 - **Organization deletion is announced**: auth-realtime's
   `beforeDeleteOrganization` calls `POST /api/x/organizations/{id}/teardown`
   while rows still exist and throws if core fails.
@@ -83,9 +87,8 @@ by sweep, never by a request handler:
 - **A search job names a scope, not a change**: a branch, a document or an
   org (`search.Job`). Applying it re-reads the scope's current rows, so jobs
   may run in any order or repeat. Every branch or document change queues
-  one through the search manager's `Enqueue` in the same transaction
-  (persist, fork, rename, merge, delete); document deletion queues one per
-  id that `agent.DeleteDocument` returns.
+  one through the search manager's `Enqueue` in the same transaction;
+  document deletion queues one per id `agent.DeleteDocument` returns.
 - **Entries are branch-scoped**: id `<branchId>-<blockUid>`
   (`<branchId>-docname` for the name), carrying `documentId`, `branchId`,
   `branchName`, `branchDefault`.
@@ -94,7 +97,6 @@ by sweep, never by a request handler:
 
 Tags are per branch, visibility per user: `tags` (unique name per org,
 `sort_index` for order), `document_branch_tags` (cascading from both),
-`user_tag_settings` (tags a user hides). The sidebar tree lists a document
-under a tag by its default branch. A fork copies tags, a merge makes the
-target carry exactly the source's, a duplicate copies the default
-branch's.
+`user_tag_settings` (tags a user hides). A fork copies tags, a merge
+makes the target carry exactly the source's, a duplicate copies the
+default branch's.

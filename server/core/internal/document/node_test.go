@@ -102,42 +102,28 @@ func Test_RootBlock_HasComment(t *testing.T) {
 	assert.False(t, stubTree().HasComment("c1"))
 }
 
-func Test_Block_hasComment(t *testing.T) {
-	t.Parallel()
-
-	marked := Block{
-		Type:  BlockNodeText,
-		Text:  "hi",
-		Marks: []Mark{{Type: "bold"}, {Type: MarkComment, Attrs: Attributes{"commentId": "c1"}}},
+func Test_Block_CommentIDs(t *testing.T) {
+	mark := func(tp, id string) Mark {
+		return Mark{Type: tp, Attrs: Attributes{"commentId": id}}
 	}
 
 	cc := map[string]struct {
 		Block  Block
-		Result bool
+		Result []string
 	}{
 		"Comment on the block": {
 			Block:  Block{Type: BlockNodeParagraph, Attrs: Attributes{"nodeCommentId": "c1"}},
-			Result: true,
+			Result: []string{"c1"},
 		},
-		"Comment on the text": {
-			Block:  marked,
-			Result: true,
+		"Two comments on one text": {
+			Block:  Block{Type: BlockNodeText, Marks: []Mark{mark(MarkComment, "c1"), mark(MarkComment, "c2")}},
+			Result: []string{"c1", "c2"},
 		},
 		"Comment on nested text": {
-			Block:  Block{Content: []Block{{Content: []Block{marked}}}},
-			Result: true,
-		},
-		"Another comment": {
-			Block: Block{
-				Attrs:   Attributes{"nodeCommentId": "c2"},
-				Content: []Block{{Marks: []Mark{{Type: MarkComment, Attrs: Attributes{"commentId": "c3"}}}}},
-			},
+			Block: Block{Content: []Block{{Marks: []Mark{mark(MarkComment, "c1")}}}},
 		},
 		"Another mark with the same attribute": {
-			Block: Block{Marks: []Mark{{Type: "link", Attrs: Attributes{"commentId": "c1"}}}},
-		},
-		"No comment": {
-			Block: Block{Type: BlockNodeText, Text: "c1"},
+			Block: Block{Marks: []Mark{mark("link", "c1")}},
 		},
 	}
 
@@ -145,9 +131,80 @@ func Test_Block_hasComment(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, c.Block.hasComment("c1"))
+			assert.Equal(t, c.Result, c.Block.CommentIDs())
 		})
 	}
+}
+
+func Test_Block_Blocks(t *testing.T) {
+	t.Parallel()
+
+	b := Block{Text: "1", Content: []Block{
+		{Text: "2", Content: []Block{{Text: "3"}}},
+		{Text: "4"},
+	}}
+
+	var texts []string
+	for cb := range b.Blocks() {
+		texts = append(texts, cb.Text)
+	}
+
+	assert.Equal(t, []string{"1", "2", "3", "4"}, texts)
+}
+
+func Test_Block_walk(t *testing.T) {
+	t.Parallel()
+
+	b := Block{Text: "1", Content: []Block{
+		{Text: "2", Content: []Block{{Text: "3"}}},
+		{Text: "4"},
+	}}
+
+	// walkTo returns the texts seen up to the given one.
+	walkTo := func(last string) ([]string, bool) {
+		var texts []string
+
+		all := b.walk(func(cb Block) bool {
+			texts = append(texts, cb.Text)
+
+			return cb.Text != last
+		})
+
+		return texts, all
+	}
+
+	texts, all := walkTo("3")
+	assert.Equal(t, []string{"1", "2", "3"}, texts)
+	assert.False(t, all)
+
+	texts, all = walkTo("")
+	assert.Equal(t, []string{"1", "2", "3", "4"}, texts)
+	assert.True(t, all)
+}
+
+func Test_RootBlock_Blocks(t *testing.T) {
+	t.Parallel()
+
+	rb := RootBlock{Content: []Block{
+		{Text: "1", Content: []Block{{Text: "2"}}},
+		{Text: "3"},
+	}}
+
+	var texts []string
+	for b := range rb.Blocks() {
+		texts = append(texts, b.Text)
+	}
+
+	assert.Equal(t, []string{"1", "2", "3"}, texts)
+
+	texts = nil
+
+	for b := range rb.Blocks() {
+		texts = append(texts, b.Text)
+		break
+	}
+
+	assert.Equal(t, []string{"1"}, texts)
 }
 
 func Test_RootBlock_Equal(t *testing.T) {

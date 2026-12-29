@@ -8,7 +8,7 @@ import (
 	"net/http"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -26,7 +26,7 @@ func (m *Manager) CreateHook(
 	ci hook.CreateInput,
 	documentID xid.ID,
 	organizationID string,
-	actor activity.Actor,
+	actor document.Actor,
 ) (_ *hook.Hook, err error) {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
@@ -65,6 +65,8 @@ func (m *Manager) CreateHook(
 		}
 	}()
 
+	summary := m.summarize(hook.Hook{}, *hk)
+
 	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
 	if err != nil {
 		return nil, err
@@ -72,13 +74,7 @@ func (m *Manager) CreateHook(
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err = tx.InsertDocumentHook(ctx, *hk); err != nil {
-		return nil, err
-	}
-
-	entry := activity.NewHookEntry(actor, activity.TypeHookCreated, *hk)
-
-	if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
+	if err = tx.InsertDocumentHook(ctx, actor, *hk, summary); err != nil {
 		return nil, err
 	}
 
@@ -91,6 +87,7 @@ func (m *Manager) CreateHook(
 	}
 
 	m.changeCallback(*hk)
+	m.notifyTransition(ctx, hook.Hook{}, *hk, summary)
 
 	return hk, nil
 }
@@ -106,7 +103,7 @@ func (m *Manager) UpdateHook(
 	documentID xid.ID,
 	organizationID string,
 	ui hook.UpdateInput,
-	actor activity.Actor,
+	actor document.Actor,
 ) (_ *hook.Hook, err error) {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
@@ -147,6 +144,8 @@ func (m *Manager) UpdateHook(
 		return nil, m.hookErr(err)
 	}
 
+	summary := m.summarize(prev, *hk)
+
 	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
 	if err != nil {
 		return nil, err
@@ -154,18 +153,12 @@ func (m *Manager) UpdateHook(
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err = tx.UpdateDocumentHook(ctx, *hk); err != nil {
+	if err = tx.UpdateDocumentHook(ctx, actor, prev, *hk, summary); err != nil {
 		return nil, err
 	}
 
 	if hk.BranchID.Valid {
 		if _, err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, actor.UserID, false); err != nil {
-			return nil, err
-		}
-
-		entry := activity.NewHookEntry(actor, activity.TypeHookUpdated, *hk)
-
-		if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
 			return nil, err
 		}
 	}
@@ -175,6 +168,7 @@ func (m *Manager) UpdateHook(
 	}
 
 	m.changeCallback(*hk)
+	m.notifyTransition(ctx, prev, *hk, summary)
 
 	return hk, nil
 }
@@ -182,7 +176,7 @@ func (m *Manager) UpdateHook(
 // DeleteHook tears down the hook's external resource, then removes the row
 // and records its branch in history, credited to the actor. It fails unless
 // the hook belongs to the document.
-func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) error {
+func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor document.Actor) error {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
 
@@ -230,18 +224,12 @@ func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organiz
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err = tx.DeleteDocumentHook(ctx, hk.ID); err != nil {
+	if err = tx.DeleteDocumentHook(ctx, actor, *hk); err != nil {
 		return err
 	}
 
 	if hk.BranchID.Valid {
 		if _, err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, actor.UserID, false); err != nil {
-			return err
-		}
-
-		entry := activity.NewHookEntry(actor, activity.TypeHookDeleted, *hk)
-
-		if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
 			return err
 		}
 	}
@@ -264,7 +252,7 @@ func (m *Manager) ResetHook(
 	ctx context.Context,
 	id, documentID xid.ID,
 	organizationID string,
-	actor activity.Actor,
+	actor document.Actor,
 ) (_ *hook.Hook, err error) {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
@@ -303,31 +291,14 @@ func (m *Manager) ResetHook(
 	// the resets a background check does.
 	hk.UpdatedAt = null.TimeFrom(timeutil.Now())
 
-	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
-	if err != nil {
-		return nil, err
-	}
+	summary := m.summarize(prev, *hk)
 
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = tx.UpdateDocumentHook(ctx, *hk); err != nil {
-		return nil, err
-	}
-
-	if hk.BranchID.Valid {
-		entry := activity.NewHookEntry(actor, activity.TypeHookReset, *hk)
-
-		if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
-			return nil, err
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
+	if err = m.db.UpdateDocumentHook(ctx, actor, prev, *hk, summary); err != nil {
 		return nil, err
 	}
 
 	m.changeCallback(*hk)
-	m.notifyTransition(ctx, prev, *hk)
+	m.notifyTransition(ctx, prev, *hk, summary)
 
 	return hk, nil
 }

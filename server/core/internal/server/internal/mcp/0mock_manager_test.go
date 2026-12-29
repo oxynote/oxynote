@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 )
 
 // Ensure, that ManagerMock does implement Manager.
@@ -20,7 +20,7 @@ var _ Manager = &ManagerMock{}
 //
 //		// make and configure a mocked Manager
 //		mockedManager := &ManagerMock{
-//			ToolSetFunc: func(orgID string, actor activity.Actor) *tools.Set {
+//			ToolSetFunc: func(orgID string, actor document.Actor) *tools.Set {
 //				panic("mock out the ToolSet method")
 //			},
 //		}
@@ -31,7 +31,7 @@ var _ Manager = &ManagerMock{}
 //	}
 type ManagerMock struct {
 	// ToolSetFunc mocks the ToolSet method.
-	ToolSetFunc func(orgID string, actor activity.Actor) *tools.Set
+	ToolSetFunc func(orgID string, actor document.Actor) *tools.Set
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -40,17 +40,17 @@ type ManagerMock struct {
 			// OrgID is the orgID argument value.
 			OrgID string
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 		}
 	}
 	lockToolSet sync.RWMutex
 }
 
 // ToolSet calls ToolSetFunc.
-func (mock *ManagerMock) ToolSet(orgID string, actor activity.Actor) *tools.Set {
+func (mock *ManagerMock) ToolSet(orgID string, actor document.Actor) *tools.Set {
 	callInfo := struct {
 		OrgID string
-		Actor activity.Actor
+		Actor document.Actor
 	}{
 		OrgID: orgID,
 		Actor: actor,
@@ -73,11 +73,11 @@ func (mock *ManagerMock) ToolSet(orgID string, actor activity.Actor) *tools.Set 
 //	len(mockedManager.ToolSetCalls())
 func (mock *ManagerMock) ToolSetCalls() []struct {
 	OrgID string
-	Actor activity.Actor
+	Actor document.Actor
 } {
 	var calls []struct {
 		OrgID string
-		Actor activity.Actor
+		Actor document.Actor
 	}
 	mock.lockToolSet.RLock()
 	calls = mock.calls.ToolSet

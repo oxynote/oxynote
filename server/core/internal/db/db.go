@@ -15,6 +15,7 @@ import (
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/guregu/null/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	pgx "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
@@ -414,4 +415,32 @@ func (tx *Tx) Commit() error {
 // Rollback rollbacks a transaction.
 func (tx *Tx) Rollback() error {
 	return tx.sql.Rollback()
+}
+
+// fetchStringMap maps the first column of the query's rows to the second.
+func (a *agent) fetchStringMap(ctx context.Context, q string, args []any) (map[string]null.String, error) {
+	rows, err := a.sql.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close() //nolint:errcheck // rows.Err reports what went wrong
+
+	res := make(map[string]null.String)
+
+	for rows.Next() {
+		var (
+			key   string
+			value null.String
+		)
+
+		if err = rows.Scan(&key, &value); err != nil {
+			// NOCOV: every query selects two text columns.
+			return nil, err
+		}
+
+		res[key] = value
+	}
+
+	return res, rows.Err()
 }

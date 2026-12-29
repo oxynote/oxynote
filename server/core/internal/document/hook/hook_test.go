@@ -473,6 +473,72 @@ func Test_Hook_ChangedFrom(t *testing.T) {
 	}
 }
 
+func Test_Hook_TransitionFrom(t *testing.T) {
+	t.Parallel()
+
+	active := Hook{Status: processor.StatusActive}
+	triggered := Hook{Status: processor.StatusActive, Triggered: true}
+	failed := Hook{Status: processor.StatusUnreachableURL}
+
+	cc := map[string]struct {
+		Prev   Hook
+		Hook   Hook
+		Result Transition
+	}{
+		"Active hook that stays the same": {
+			Prev:   active,
+			Hook:   active,
+			Result: TransitionNone,
+		},
+		"Active hook that triggered": {
+			Prev:   active,
+			Hook:   triggered,
+			Result: TransitionTriggered,
+		},
+		"New hook that triggered right away": {
+			Hook:   triggered,
+			Result: TransitionTriggered,
+		},
+		"New hook that did not trigger": {
+			Hook:   active,
+			Result: TransitionNone,
+		},
+		"Failed hook that is back as triggered": {
+			Prev:   failed,
+			Hook:   triggered,
+			Result: TransitionTriggered,
+		},
+		"Hook that stays triggered": {
+			Prev:   triggered,
+			Hook:   triggered,
+			Result: TransitionNone,
+		},
+		"Triggered hook that was reset": {
+			Prev:   triggered,
+			Hook:   active,
+			Result: TransitionNone,
+		},
+		"Active hook that failed": {
+			Prev:   active,
+			Hook:   failed,
+			Result: TransitionNeedsAttention,
+		},
+		"Hook that stays failed": {
+			Prev:   failed,
+			Hook:   failed,
+			Result: TransitionNone,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Hook.TransitionFrom(c.Prev))
+		})
+	}
+}
+
 func Test_Hook_ensurePrepared(t *testing.T) {
 	t.Parallel()
 

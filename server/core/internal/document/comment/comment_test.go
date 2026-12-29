@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -38,6 +39,41 @@ func stubComment() Comment {
 	}
 }
 
+func Test_Comment_MarshalJSON(t *testing.T) {
+	t.Parallel()
+
+	var res struct {
+		Anchor   json.RawMessage `json:"anchor"`
+		LostEdit json.RawMessage `json:"lostEdit"`
+	}
+
+	c := stubComment()
+
+	raw, err := json.Marshal(c)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &res))
+	assert.JSONEq(t, `null`, string(res.Anchor))
+	assert.JSONEq(t, `null`, string(res.LostEdit))
+
+	editID := xid.New()
+	c.Anchor = null.ValueFrom(Anchor{Text: "quote"})
+	c.LostEdit = null.ValueFrom(LostEdit{
+		EditID:  null.ValueFrom(editID),
+		Editors: []document.Actor{{Kind: document.ActorKindMCP, UserID: null.StringFrom("user-1")}},
+		At:      time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	})
+
+	raw, err = json.Marshal(c)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &res))
+	assert.JSONEq(t, `{"text": "quote", "blockType": null, "section": null}`, string(res.Anchor))
+	assert.JSONEq(t, `{
+		"editId": "`+editID.String()+`",
+		"editors": [{"userId": "user-1", "kind": "mcp"}],
+		"at": "2026-01-02T00:00:00Z"
+	}`, string(res.LostEdit))
+}
+
 func Test_NewComment(t *testing.T) {
 	t.Parallel()
 
@@ -58,10 +94,12 @@ func Test_NewComment(t *testing.T) {
 				Content:             Content{"text": "hello"},
 				AnchorBlockID:       null.StringFrom("block-1"),
 				DiffDeletionContext: diffCtx,
+				Anchor:              null.ValueFrom(Anchor{Text: "  two\nlines "}),
 			},
 			Check: func(t *testing.T, c Comment) {
 				t.Helper()
 
+				assert.Equal(t, null.ValueFrom(Anchor{Text: "two lines"}), c.Anchor)
 				assert.False(t, c.ID.IsZero())
 				assert.Equal(t, documentID, c.DocumentID)
 				assert.Equal(t, branchID, c.BranchID)

@@ -27,6 +27,12 @@ const (
 	// comment may look detached. The check its creation queues runs later.
 	_minCommentAge = time.Minute
 
+	// _minLostAge is how old an edit must be to detach a comment, so a quick
+	// undo leaves no trace. A page edited all the time is checked every few
+	// seconds. It is below _checkDelay, so the check the edit queued itself
+	// never finds it too new.
+	_minLostAge = 4 * time.Minute
+
 	// _pollInterval is how often the queue is checked for due checks. The
 	// queue runs one check each time.
 	_pollInterval = 100 * time.Millisecond
@@ -78,8 +84,8 @@ func (m *Manager) ScheduleCheck(ctx context.Context, tx sqlutil.Tx, documentID x
 	return m.queue.Enqueue(ctx, tx, documentID)
 }
 
-// check stores which open comments of the document are detached. It is safe
-// to repeat, since it reads the current rows.
+// check stores which open comments of the document are detached, and what
+// the others are on. It is safe to repeat, since it reads the current rows.
 func (m *Manager) check(ctx context.Context, documentID xid.ID) error {
 	comments, err := m.db.FetchOpenDocumentCommentsUnsafe(ctx, documentID)
 	if err != nil {
@@ -102,6 +108,11 @@ func (m *Manager) check(ctx context.Context, documentID xid.ID) error {
 
 		content, ok := contents[c.BranchID]
 		if !ok {
+			// a comment can be saved while its branch is being deleted.
+			if _, err = m.db.DeleteDocumentCommentsByBranchID(ctx, c.BranchID, c.OrganizationID); err != nil {
+				return fmt.Errorf("deleting comments of deleted branch %s: %w", c.BranchID, err)
+			}
+
 			continue
 		}
 
@@ -118,7 +129,11 @@ func (m *Manager) check(ctx context.Context, documentID xid.ID) error {
 			continue
 		}
 
-		if err = m.store(ctx, c, attached); err != nil {
+		if err = m.storeAnchor(ctx, c, content); err != nil {
+			return err
+		}
+
+		if err = m.storeAttached(ctx, c, attached); err != nil {
 			return err
 		}
 	}
@@ -172,24 +187,92 @@ func (m *Manager) fetchContents(
 	return base, contents, nil
 }
 
-// store records whether the comment is attached and announces a change.
-func (m *Manager) store(ctx context.Context, c comment.Comment, attached bool) error {
+// storeAnchor stores what the comment is on when that changed. A comment
+// with no place in the content keeps its last anchor.
+func (m *Manager) storeAnchor(ctx context.Context, c comment.Comment, content document.RootBlock) error {
+	anchor, ok := comment.FindAnchor(content, c.ID)
+	if !ok || c.Anchor == null.ValueFrom(anchor) {
+		return nil
+	}
+
+	c.Anchor = null.ValueFrom(anchor)
+
+	if err := m.db.UpdateDocumentCommentAnchor(ctx, c); err != nil {
+		return fmt.Errorf("updating the anchor of comment %s: %w", c.ID, err)
+	}
+
+	return nil
+}
+
+// storeAttached stores whether the comment is attached and announces a
+// change.
+func (m *Manager) storeAttached(ctx context.Context, c comment.Comment, attached bool) error {
 	if attached != c.DetachedAt.Valid {
 		return nil
 	}
 
 	c.DetachedAt = null.NewTime(timeutil.Now(), !attached)
 
-	changed, err := m.db.UpdateDocumentCommentDetachedAt(ctx, c)
+	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
+	if err != nil {
+		return fmt.Errorf("beginning transaction: %w", err)
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	changed, err := tx.UpdateDocumentCommentDetachedAt(ctx, c)
 	if err != nil {
 		return fmt.Errorf("updating comment %s: %w", c.ID, err)
 	}
 
-	if changed {
-		m.changeCallback(c)
+	if !changed {
+		return nil
 	}
 
+	if !attached {
+		var ok bool
+
+		if ok, err = recordDetached(ctx, tx, c); err != nil {
+			return err
+		}
+
+		if !ok {
+			return nil
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("committing comment %s: %w", c.ID, err)
+	}
+
+	m.changeCallback(c)
+
 	return nil
+}
+
+// recordDetached records the edit that detached the comment, or returns
+// false when the edit is too new. The comment is read again, because the
+// edit may be newer than the check's first read. Without a known edit there
+// is no one to name, so nothing is recorded.
+func recordDetached(ctx context.Context, tx Tx, c comment.Comment) (bool, error) {
+	stored, err := tx.FetchDocumentComment(ctx, c.ID, c.DocumentID, c.OrganizationID)
+	if err != nil {
+		return false, fmt.Errorf("fetching comment %s: %w", c.ID, err)
+	}
+
+	if !stored.LostEdit.Valid {
+		return true, nil
+	}
+
+	if timeutil.Now().Sub(stored.LostEdit.V.At) < _minLostAge {
+		return false, nil
+	}
+
+	if err = tx.RecordDocumentCommentDetached(ctx, *stored, stored.LostEdit.V); err != nil {
+		return false, fmt.Errorf("recording detached comment %s: %w", c.ID, err)
+	}
+
+	return true, nil
 }
 
 // JobManager defines the job manager operations required by the Manager.
@@ -212,6 +295,8 @@ type Queue interface {
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
+	sqlutil.DB
+
 	// FetchOpenDocumentCommentsUnsafe should fetch the live, unresolved
 	// comments of the document, across organizations.
 	FetchOpenDocumentCommentsUnsafe(ctx context.Context, documentID xid.ID) ([]comment.Comment, error)
@@ -224,7 +309,28 @@ type DB interface {
 	// one of its branches, across organizations.
 	FetchDocumentBranchUnsafe(ctx context.Context, docID, branchID xid.ID) (*document.Document, error)
 
+	// UpdateDocumentCommentAnchor should store what an open comment is on.
+	UpdateDocumentCommentAnchor(ctx context.Context, c comment.Comment) error
+
+	// DeleteDocumentCommentsByBranchID should delete the comments of the
+	// branch and return how many threads that cleared.
+	DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (int, error)
+}
+
+// Tx is the transaction a comment is detached or attached again in.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal Tx tx
+type Tx interface {
+	sqlutil.Tx
+
 	// UpdateDocumentCommentDetachedAt should store when the comment was
 	// found detached and report whether that changed it.
 	UpdateDocumentCommentDetachedAt(ctx context.Context, c comment.Comment) (bool, error)
+
+	// FetchDocumentComment should fetch a comment with its replies.
+	FetchDocumentComment(ctx context.Context, id, documentID xid.ID, organizationID string) (*comment.Comment, error)
+
+	// RecordDocumentCommentDetached should record the edit that detached
+	// the comment.
+	RecordDocumentCommentDetached(ctx context.Context, c comment.Comment, le comment.LostEdit) error
 }

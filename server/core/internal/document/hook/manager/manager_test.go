@@ -17,7 +17,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
@@ -214,7 +213,7 @@ func Test_Manager_Start(t *testing.T) {
 	assert.Empty(t, db.FetchDocumentHookCalls())
 	assert.Empty(t, db.FetchDocumentByBranchIDCalls())
 	assert.Empty(t, db.UpdateDocumentHookCalls())
-	assert.Empty(t, db.DeleteDocumentHookCalls())
+	assert.Empty(t, db.ReclaimDocumentHookCalls())
 	assert.Empty(t, db.FetchDocumentMaintainersCalls())
 	assert.Empty(t, pub.codes)
 }
@@ -260,7 +259,7 @@ func Test_Manager_SetUpBranch(t *testing.T) {
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return stubDocument(), nil
 				},
-				UpdateDocumentHookFunc: func(context.Context, hook.Hook) error {
+				UpdateDocumentHookFunc: func(context.Context, document.Actor, hook.Hook, hook.Hook, any) error {
 					return nil
 				},
 			}, hooks)
@@ -276,7 +275,7 @@ func Test_Manager_SetUpBranch(t *testing.T) {
 
 			assert.Len(t, db.FetchDocumentHookCalls(), c.HookFetches)
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.DocumentFetches)
-			assert.Empty(t, db.DeleteDocumentHookCalls())
+			assert.Empty(t, db.ReclaimDocumentHookCalls())
 			assert.Empty(t, db.FetchDocumentMaintainersCalls())
 			assert.Empty(t, pub.codes)
 
@@ -284,8 +283,8 @@ func Test_Manager_SetUpBranch(t *testing.T) {
 			require.Len(t, uu, len(c.Updated))
 
 			for i, idx := range c.Updated {
-				assert.Equal(t, hooks[idx].ID, uu[i].Hk.ID)
-				assert.True(t, uu[i].Hk.State.Valid)
+				assert.Equal(t, hooks[idx].ID, uu[i].After.ID)
+				assert.True(t, uu[i].After.State.Valid)
 			}
 		})
 	}
@@ -313,13 +312,19 @@ func Test_Manager_processHooks(t *testing.T) {
 
 	wasDeleteCalled := func(count int) check {
 		return func(t *testing.T, db *DBMock, _ []hook.Hook, _ *fakePublisher, _ error) {
-			require.Len(t, db.DeleteDocumentHookCalls(), count)
+			require.Len(t, db.ReclaimDocumentHookCalls(), count)
 		}
 	}
 
 	wasUpdateCalled := func(count int) check {
 		return func(t *testing.T, db *DBMock, _ []hook.Hook, _ *fakePublisher, _ error) {
-			require.Len(t, db.UpdateDocumentHookCalls(), count)
+			ff := db.UpdateDocumentHookCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, document.SystemActor(), f.Actor)
+				assert.Equal(t, f.Before.ID, f.After.ID)
+			}
 		}
 	}
 
@@ -363,7 +368,7 @@ func Test_Manager_processHooks(t *testing.T) {
 		return func(t *testing.T, db *DBMock, _ []hook.Hook, _ *fakePublisher, _ error) {
 			ff := db.UpdateDocumentHookCalls()
 			require.NotEmpty(t, ff)
-			fn(t, ff[0].Hk)
+			fn(t, ff[0].After)
 		}
 	}
 
@@ -1004,7 +1009,7 @@ func Test_Manager_processHooks(t *testing.T) {
 				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
 					return []string{"user-1"}, c.MaintErr
 				},
-				UpdateDocumentHookFunc: func(context.Context, hook.Hook) error {
+				UpdateDocumentHookFunc: func(context.Context, document.Actor, hook.Hook, hook.Hook, any) error {
 					return c.UpdateErr
 				},
 			}, hooks)
@@ -1070,6 +1075,140 @@ func Test_Manager_processHooks(t *testing.T) {
 	}
 }
 
+func Test_Manager_runHook(t *testing.T) {
+	t.Parallel()
+
+	branchID := xid.New()
+
+	cc := map[string]struct {
+		Schedule    time.Time
+		Settings    processor.Settings
+		BlockID     null.String
+		SoftDeleted bool
+		// Deleted and Triggered are the hook's after the run.
+		Deleted   bool
+		Triggered bool
+		Log       string
+	}{
+		"Hook of the whole page": {
+			Schedule:  time.Now().Add(-time.Hour),
+			Triggered: true,
+		},
+		"Missing block marks the hook and skips the run": {
+			Schedule: time.Now().Add(-time.Hour),
+			BlockID:  null.StringFrom("gone"),
+			Deleted:  true,
+		},
+		"Block that stays missing": {
+			Schedule:    time.Now().Add(-time.Hour),
+			BlockID:     null.StringFrom("gone"),
+			SoftDeleted: true,
+			Deleted:     true,
+		},
+		"Block that is back lifts the mark and runs": {
+			Schedule:    time.Now().Add(-time.Hour),
+			BlockID:     null.StringFrom("b1"),
+			SoftDeleted: true,
+			Triggered:   true,
+		},
+		"Failed run is logged": {
+			Settings: processor.Settings(`{`),
+			Log:      "processing document hook",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			db := &DBMock{}
+			man := newTestManager(t, db, &fakePublisher{}, nil)
+			man.log = slog.New(slog.NewTextHandler(&buf, nil))
+
+			h := stubHook(t, branchID, c.Schedule)
+			h.BlockID = c.BlockID
+
+			if c.Settings != nil {
+				h.Settings = c.Settings
+			}
+
+			if c.SoftDeleted {
+				h.SoftDeletedAt = null.TimeFrom(time.Now())
+			}
+
+			man.runHook(t.Context(), stubDocument(), &h)
+
+			assert.Equal(t, c.Deleted, h.SoftDeletedAt.Valid)
+			assert.Equal(t, c.Triggered, h.Triggered)
+			assert.Empty(t, db.UpdateDocumentHookCalls())
+
+			if c.Log == "" {
+				assert.Empty(t, buf.String())
+
+				return
+			}
+
+			assert.Contains(t, buf.String(), c.Log)
+		})
+	}
+}
+
+func Test_Manager_summarize(t *testing.T) {
+	t.Parallel()
+
+	prev := urlWatcherHook(xid.New())
+	prev.Type = hook.TypeGithubTracking
+	prev.Settings = processor.Settings(`{"repository":"repo","branch":"main","paths":["a.md"]}`)
+
+	cc := map[string]struct {
+		Triggered bool
+		State     string
+		Result    any
+		Log       string
+	}{
+		"Hook that did not trigger": {
+			State: `{"pathsChecksums":{},"changedPaths":2}`,
+		},
+		"Hook that triggered": {
+			Triggered: true,
+			State:     `{"pathsChecksums":{},"changedPaths":2}`,
+			Result:    processor.GithubTrackingSummary{ChangedPaths: 2},
+		},
+		"Hook that triggered with a malformed state": {
+			Triggered: true,
+			State:     `{`,
+			Log:       "cannot summarize hook run",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			man := newTestManager(t, &DBMock{}, &fakePublisher{}, nil)
+			man.log = slog.New(slog.NewTextHandler(&buf, nil))
+
+			h := prev
+			h.Triggered = c.Triggered
+			h.State = null.ValueFrom(processor.State(c.State))
+
+			assert.Equal(t, c.Result, man.summarize(prev, h))
+
+			if c.Log == "" {
+				assert.Empty(t, buf.String())
+
+				return
+			}
+
+			assert.Contains(t, buf.String(), c.Log)
+		})
+	}
+}
+
 func Test_Manager_notifyTransition(t *testing.T) {
 	t.Parallel()
 
@@ -1093,10 +1232,6 @@ func Test_Manager_notifyTransition(t *testing.T) {
 
 	triggeredGithubHook := githubHook
 	triggeredGithubHook.Triggered = true
-	triggeredGithubHook.State = null.ValueFrom(processor.State(`{"pathsChecksums":{},"changedPaths":2}`))
-
-	malformedGithubHook := triggeredGithubHook
-	malformedGithubHook.State = null.ValueFrom(processor.State(`{`))
 
 	branchlessFailedHook := failedHook
 	branchlessFailedHook.BranchID = null.Value[xid.ID]{}
@@ -1105,11 +1240,9 @@ func Test_Manager_notifyTransition(t *testing.T) {
 		DB      *DBMock
 		Prev    hook.Hook
 		Hook    hook.Hook
+		Summary any
 		Fetches int
-		// Entry is the type of the transition entry recorded, if any.
-		Entry activity.Type
-		Cores []notification.Core
-		Log   string
+		Cores   []notification.Core
 	}{
 		"Hook that keeps its status and triggered flag": {
 			DB:   &DBMock{},
@@ -1135,36 +1268,12 @@ func Test_Manager_notifyTransition(t *testing.T) {
 			Prev:    urlHook,
 			Hook:    triggeredHook,
 			Fetches: 1,
-			Entry:   activity.TypeHookTriggered,
-		},
-		"Error returned by DB.InsertDocumentActivityEntries": {
-			DB: &DBMock{
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
-					return assert.AnError
-				},
-			},
-			Prev:    urlHook,
-			Hook:    failedHook,
-			Fetches: 1,
-			Entry:   activity.TypeHookNeedsAttention,
-			Cores: []notification.Core{
-				notification.NewDocumentHookNeedsAttentionNotification(
-					urlHook.DocumentID.V,
-					hook.TypeURLWatcher,
-					null.String{},
-					branchID,
-					processor.StatusUnreachableURL,
-					urlHook.Settings,
-				),
-			},
-			Log: "cannot record hook transition",
 		},
 		"Hook that can no longer check its target": {
 			DB:      &DBMock{},
 			Prev:    urlHook,
 			Hook:    failedHook,
 			Fetches: 1,
-			Entry:   activity.TypeHookNeedsAttention,
 			Cores: []notification.Core{
 				notification.NewDocumentHookNeedsAttentionNotification(
 					urlHook.DocumentID.V,
@@ -1176,7 +1285,7 @@ func Test_Manager_notifyTransition(t *testing.T) {
 				),
 			},
 		},
-		"Hook without a branch records no entry": {
+		"Hook without a branch": {
 			DB:      &DBMock{},
 			Prev:    urlHook,
 			Hook:    branchlessFailedHook,
@@ -1197,7 +1306,6 @@ func Test_Manager_notifyTransition(t *testing.T) {
 			Prev:    urlHook,
 			Hook:    triggeredHook,
 			Fetches: 1,
-			Entry:   activity.TypeHookTriggered,
 			Cores: []notification.Core{
 				notification.NewDocumentHookTriggeredNotification(
 					urlHook.DocumentID.V,
@@ -1213,8 +1321,8 @@ func Test_Manager_notifyTransition(t *testing.T) {
 			DB:      &DBMock{},
 			Prev:    githubHook,
 			Hook:    triggeredGithubHook,
+			Summary: processor.GithubTrackingSummary{ChangedPaths: 2},
 			Fetches: 1,
-			Entry:   activity.TypeHookTriggered,
 			Cores: []notification.Core{
 				notification.NewDocumentHookTriggeredNotification(
 					urlHook.DocumentID.V,
@@ -1226,59 +1334,19 @@ func Test_Manager_notifyTransition(t *testing.T) {
 				),
 			},
 		},
-		"GitHub hook that triggered with a malformed state": {
-			DB:      &DBMock{},
-			Prev:    githubHook,
-			Hook:    malformedGithubHook,
-			Fetches: 1,
-			Entry:   activity.TypeHookTriggered,
-			Cores: []notification.Core{
-				notification.NewDocumentHookTriggeredNotification(
-					urlHook.DocumentID.V,
-					hook.TypeGithubTracking,
-					null.String{},
-					branchID,
-					githubHook.Settings,
-					nil,
-				),
-			},
-			Log: "cannot summarize hook run",
-		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			var buf bytes.Buffer
-
 			pub := &fakePublisher{}
 
 			man := newTestManager(t, c.DB, pub, nil)
-			man.log = slog.New(slog.NewTextHandler(&buf, nil))
-
-			man.notifyTransition(t.Context(), c.Prev, c.Hook)
+			man.notifyTransition(t.Context(), c.Prev, c.Hook, c.Summary)
 
 			assert.Len(t, c.DB.FetchDocumentMaintainersCalls(), c.Fetches)
 			assert.Equal(t, c.Cores, pub.cores)
-
-			ee := c.DB.InsertDocumentActivityEntriesCalls()
-
-			if c.Entry == "" {
-				assert.Empty(t, ee)
-			} else {
-				require.Len(t, ee, 1)
-				assertHookEntry(t, ee[0].Entries, c.Entry, activity.SystemActor(), c.Hook)
-			}
-
-			if c.Log == "" {
-				assert.NotContains(t, buf.String(), "cannot summarize")
-				assert.NotContains(t, buf.String(), "cannot record")
-
-				return
-			}
-
-			assert.Contains(t, buf.String(), c.Log)
 		})
 	}
 }

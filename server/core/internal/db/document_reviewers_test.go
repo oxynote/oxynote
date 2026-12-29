@@ -6,7 +6,10 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -60,6 +63,20 @@ func prepBranchReviewers(t *testing.T, db *DB, count int, fn func(int, *document
 	return res
 }
 
+// prepReviewedBranch creates a branch with one reviewer.
+func prepReviewedBranch(t *testing.T, db *DB, approved bool) (document.Document, document.BranchReviewer) {
+	t.Helper()
+
+	doc := prepDocumentBranches(t, db, 1, nil)[0]
+	reviewer := prepBranchReviewers(t, db, 1, func(_ int, r *document.BranchReviewer) {
+		r.BranchID = doc.BranchID
+		r.OrganizationID = doc.OrganizationID
+		r.CurrentlyApproved = approved
+	})[0]
+
+	return *doc, reviewer
+}
+
 // fetchStoredBranchReviewer reads the reviewer back through the
 // branch's reviewers, or returns nil when the user is none.
 func fetchStoredBranchReviewer(t *testing.T, db *DB, r document.BranchReviewer) *document.BranchReviewer {
@@ -101,54 +118,81 @@ func Test_agent_FetchBranchReviewers(t *testing.T) {
 	assert.ElementsMatch(t, reviewers, res)
 }
 
-func Test_agent_InsertBranchReviewer(t *testing.T) {
+func Test_agent_RequestBranchReviewer(t *testing.T) {
 	type tcase struct {
-		Reviewer document.BranchReviewer
-		Result   document.BranchReviewer
-		Inserted bool
-		Err      error
+		CancelledContext bool
+		Actor            document.Actor
+		Document         document.Document
+		UserID           string
+		// Result is the stored reviewer, or nil when the user is none.
+		Result  *document.BranchReviewer
+		Entries []activity.Entry
+		Err     error
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
-		"Non-existent branch": func(t *testing.T, db *DB) tcase {
-			users := prepUsers(t, db, 1)
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
 
 			return tcase{
-				Reviewer: document.BranchReviewer{
-					BranchID:       xid.New(),
-					UserID:         users[0],
-					OrganizationID: "non-existent-org-id",
+				CancelledContext: true,
+				Actor:            document.SystemActor(),
+				Document:         doc,
+				UserID:           reviewer.UserID,
+				Result:           &reviewer,
+				Err:              assert.AnError,
+			}
+		},
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
+
+			return tcase{
+				Actor:    document.UserActor("unknown"),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &reviewer,
+				Err:      assert.AnError,
+			}
+		},
+		"New reviewer": func(t *testing.T, db *DB) tcase {
+			doc, userID := *prepDocumentBranches(t, db, 1, nil)[0], prepUsers(t, db, 1)[0]
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Document: doc,
+				UserID:   userID,
+				Result: &document.BranchReviewer{
+					BranchID:          doc.BranchID,
+					UserID:            userID,
+					OrganizationID:    doc.OrganizationID,
+					CurrentlyApproved: false,
 				},
-				Err: assert.AnError,
+				Entries: []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewRequested, doc, userID, false)},
 			}
 		},
-		"Successful insert": func(t *testing.T, db *DB) tcase {
-			branch := prepDocumentBranches(t, db, 1, nil)[0]
-			users := prepUsers(t, db, 1)
-
-			reviewer := document.BranchReviewer{
-				BranchID:       branch.BranchID,
-				UserID:         users[0],
-				OrganizationID: branch.OrganizationID,
-			}
+		"Reviewer without an approval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, false)
 
 			return tcase{
-				Reviewer: reviewer,
-				Result:   reviewer,
-				Inserted: true,
+				Actor:    document.SystemActor(),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &reviewer,
+				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewRequested, doc, reviewer.UserID, false)},
 			}
 		},
-		"Existing reviewer is left untouched": func(t *testing.T, db *DB) tcase {
-			original := prepBranchReviewers(t, db, 1, func(_ int, r *document.BranchReviewer) {
-				r.CurrentlyApproved = true
-			})[0]
+		"Approval is taken back": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
 
-			reviewer := original
-			reviewer.CurrentlyApproved = false
+			updated := reviewer
+			updated.CurrentlyApproved = false
 
 			return tcase{
-				Reviewer: reviewer,
-				Result:   original,
+				Actor:    document.SystemActor(),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &updated,
+				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewRequested, doc, reviewer.UserID, true)},
 			}
 		},
 	}
@@ -160,23 +204,293 @@ func Test_agent_InsertBranchReviewer(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			inserted, err := db.InsertBranchReviewer(t.Context(), c.Reviewer)
-			testutil.RequireEqualError(t, c.Err, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 
-			if err != nil {
-				return
+			if c.CancelledContext {
+				cancel()
 			}
 
-			assert.Equal(t, c.Inserted, inserted)
-			assert.Equal(t, &c.Result, fetchStoredBranchReviewer(t, db, c.Reviewer))
+			err := db.RequestBranchReviewer(ctx, c.Actor, c.Document, c.UserID)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, document.BranchReviewer{
+				BranchID:       c.Document.BranchID,
+				UserID:         c.UserID,
+				OrganizationID: c.Document.OrganizationID,
+			}))
+			assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, c.Entries...)
 		})
 	}
 }
 
-func Test_agent_UpdateBranchReviewer(t *testing.T) {
+func Test_agent_ApproveBranch(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
-		Reviewer         document.BranchReviewer
+		Actor            document.Actor
+		Document         document.Document
+		UserID           string
+		// Result is the stored reviewer, or nil when the user is none.
+		Result  *document.BranchReviewer
+		Entries []activity.Entry
+		Err     error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, false)
+
+			return tcase{
+				CancelledContext: true,
+				Actor:            document.UserActor(reviewer.UserID),
+				Document:         doc,
+				UserID:           reviewer.UserID,
+				Result:           &reviewer,
+				Err:              assert.AnError,
+			}
+		},
+		"Branch the user already approves": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
+
+			return tcase{
+				Actor:    document.UserActor(reviewer.UserID),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &reviewer,
+			}
+		},
+		"User who is not a reviewer": func(t *testing.T, db *DB) tcase {
+			doc, userID := *prepDocumentBranches(t, db, 1, nil)[0], prepUsers(t, db, 1)[0]
+
+			return tcase{
+				Actor:    document.UserActor(userID),
+				Document: doc,
+				UserID:   userID,
+				Result: &document.BranchReviewer{
+					BranchID:          doc.BranchID,
+					UserID:            userID,
+					OrganizationID:    doc.OrganizationID,
+					CurrentlyApproved: true,
+				},
+				Entries: []activity.Entry{activity.NewReviewEntry(document.UserActor(userID), activity.TypeReviewApproved, doc)},
+			}
+		},
+		"Successful approval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, false)
+
+			updated := reviewer
+			updated.CurrentlyApproved = true
+
+			return tcase{
+				Actor:    document.UserActor(reviewer.UserID),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &updated,
+				Entries:  []activity.Entry{activity.NewReviewEntry(document.UserActor(reviewer.UserID), activity.TypeReviewApproved, doc)},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := db.ApproveBranch(ctx, c.Actor, c.Document)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, document.BranchReviewer{
+				BranchID:       c.Document.BranchID,
+				UserID:         c.UserID,
+				OrganizationID: c.Document.OrganizationID,
+			}))
+			assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, c.Entries...)
+		})
+	}
+}
+
+func Test_agent_UnapproveBranch(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Actor            document.Actor
+		Document         document.Document
+		UserID           string
+		// Result is the stored reviewer, or nil when the user is none.
+		Result  *document.BranchReviewer
+		Entries []activity.Entry
+		Err     error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
+
+			return tcase{
+				CancelledContext: true,
+				Actor:            document.UserActor(reviewer.UserID),
+				Document:         doc,
+				UserID:           reviewer.UserID,
+				Result:           &reviewer,
+				Err:              assert.AnError,
+			}
+		},
+		"Reviewer without an approval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, false)
+
+			return tcase{
+				Actor:    document.UserActor(reviewer.UserID),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &reviewer,
+			}
+		},
+		"User who is not a reviewer": func(t *testing.T, db *DB) tcase {
+			doc, userID := *prepDocumentBranches(t, db, 1, nil)[0], prepUsers(t, db, 1)[0]
+
+			return tcase{
+				Actor:    document.UserActor(userID),
+				Document: doc,
+				UserID:   userID,
+			}
+		},
+		"Successful unapproval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
+
+			updated := reviewer
+			updated.CurrentlyApproved = false
+
+			return tcase{
+				Actor:    document.UserActor(reviewer.UserID),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &updated,
+				Entries:  []activity.Entry{activity.NewReviewEntry(document.UserActor(reviewer.UserID), activity.TypeReviewUnapproved, doc)},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := db.UnapproveBranch(ctx, c.Actor, c.Document)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, document.BranchReviewer{
+				BranchID:       c.Document.BranchID,
+				UserID:         c.UserID,
+				OrganizationID: c.Document.OrganizationID,
+			}))
+			assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, c.Entries...)
+		})
+	}
+}
+
+func Test_agent_ensureBranchReviewer(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Document         document.Document
+		UserID           string
+		Result           *document.BranchReviewer
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			doc, userID := *prepDocumentBranches(t, db, 1, nil)[0], prepUsers(t, db, 1)[0]
+
+			return tcase{
+				CancelledContext: true,
+				Document:         doc,
+				UserID:           userID,
+				Err:              assert.AnError,
+			}
+		},
+		"Non-existent branch": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Document: document.Document{BranchID: xid.New(), OrganizationID: "non-existent-org-id"},
+				UserID:   prepUsers(t, db, 1)[0],
+				Err:      assert.AnError,
+			}
+		},
+		"Existing reviewer is left untouched": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
+
+			return tcase{
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &reviewer,
+			}
+		},
+		"Successful insert": func(t *testing.T, db *DB) tcase {
+			doc, userID := *prepDocumentBranches(t, db, 1, nil)[0], prepUsers(t, db, 1)[0]
+
+			return tcase{
+				Document: doc,
+				UserID:   userID,
+				Result: &document.BranchReviewer{
+					BranchID:          doc.BranchID,
+					UserID:            userID,
+					OrganizationID:    doc.OrganizationID,
+					CurrentlyApproved: false,
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := sqlutil.WrapTx(ctx, db.sql, func(tx *sqlx.Tx) error {
+				return db.ensureBranchReviewer(ctx, tx, c.Document, c.UserID)
+			})
+			testutil.RequireEqualError(t, c.Err, err)
+
+			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, document.BranchReviewer{
+				BranchID:       c.Document.BranchID,
+				UserID:         c.UserID,
+				OrganizationID: c.Document.OrganizationID,
+			}))
+		})
+	}
+}
+
+func Test_agent_updateBranchApproval(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Document         document.Document
+		UserID           string
+		Approved         bool
 		Result           *document.BranchReviewer
 		Changed          bool
 		Err              error
@@ -184,41 +498,61 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 
 	cc := map[string]func(*testing.T, *DB) tcase{
 		"Cancelled context": func(t *testing.T, db *DB) tcase {
-			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
+			doc, reviewer := prepReviewedBranch(t, db, false)
 
 			return tcase{
 				CancelledContext: true,
-				Reviewer:         reviewer,
+				Document:         doc,
+				Approved:         true,
+				UserID:           reviewer.UserID,
+				Result:           &reviewer,
 				Err:              assert.AnError,
 			}
 		},
 		"Approval the reviewer already holds changes nothing": func(t *testing.T, db *DB) tcase {
-			reviewer := prepBranchReviewers(t, db, 1, func(_ int, r *document.BranchReviewer) {
-				r.CurrentlyApproved = true
-			})[0]
+			doc, reviewer := prepReviewedBranch(t, db, true)
 
 			return tcase{
-				Reviewer: reviewer,
+				Document: doc,
+				Approved: true,
+				UserID:   reviewer.UserID,
 				Result:   &reviewer,
 			}
 		},
 		"User who is not a reviewer": func(t *testing.T, db *DB) tcase {
-			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
-			reviewer.UserID = "not-a-reviewer"
-			reviewer.CurrentlyApproved = true
+			doc, userID := *prepDocumentBranches(t, db, 1, nil)[0], prepUsers(t, db, 1)[0]
 
 			return tcase{
-				Reviewer: reviewer,
+				Document: doc,
+				Approved: true,
+				UserID:   userID,
 			}
 		},
-		"Successful update": func(t *testing.T, db *DB) tcase {
-			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
-			reviewer.CurrentlyApproved = true
+		"Successful approval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, false)
+
+			updated := reviewer
+			updated.CurrentlyApproved = true
 
 			return tcase{
-				Reviewer: reviewer,
-				Result:   &reviewer,
+				Document: doc,
+				Approved: true,
 				Changed:  true,
+				UserID:   reviewer.UserID,
+				Result:   &updated,
+			}
+		},
+		"Successful unapproval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
+
+			updated := reviewer
+			updated.CurrentlyApproved = false
+
+			return tcase{
+				Document: doc,
+				Changed:  true,
+				UserID:   reviewer.UserID,
+				Result:   &updated,
 			}
 		},
 	}
@@ -237,15 +571,23 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 				cancel()
 			}
 
-			changed, err := db.UpdateBranchReviewer(ctx, c.Reviewer)
+			var changed bool
+
+			err := sqlutil.WrapTx(ctx, db.sql, func(tx *sqlx.Tx) error {
+				var err error
+
+				changed, err = db.updateBranchApproval(ctx, tx, c.Document, c.UserID, c.Approved)
+
+				return err
+			})
 			testutil.RequireEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
 			assert.Equal(t, c.Changed, changed)
-			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, c.Reviewer))
+
+			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, document.BranchReviewer{
+				BranchID:       c.Document.BranchID,
+				UserID:         c.UserID,
+				OrganizationID: c.Document.OrganizationID,
+			}))
 		})
 	}
 }
@@ -253,35 +595,66 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 func Test_agent_DeleteBranchReviewer(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
-		Reviewer         document.BranchReviewer
-		Removed          bool
-		Err              error
+		Actor            document.Actor
+		Document         document.Document
+		UserID           string
+		// Result is the stored reviewer, or nil when the user is none.
+		Result  *document.BranchReviewer
+		Entries []activity.Entry
+		Err     error
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
 		"Cancelled context": func(t *testing.T, db *DB) tcase {
-			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
+			doc, reviewer := prepReviewedBranch(t, db, true)
 
 			return tcase{
 				CancelledContext: true,
-				Reviewer:         reviewer,
+				Actor:            document.SystemActor(),
+				Document:         doc,
+				UserID:           reviewer.UserID,
+				Result:           &reviewer,
 				Err:              assert.AnError,
 			}
 		},
-		"User who is not a reviewer": func(t *testing.T, db *DB) tcase {
-			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
-			reviewer.UserID = "not-a-reviewer"
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
 
 			return tcase{
-				Reviewer: reviewer,
+				Actor:    document.UserActor("unknown"),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Result:   &reviewer,
+				Err:      assert.AnError,
 			}
 		},
-		"Successful delete": func(t *testing.T, db *DB) tcase {
-			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
+		"User who is not a reviewer": func(t *testing.T, db *DB) tcase {
+			doc, userID := *prepDocumentBranches(t, db, 1, nil)[0], prepUsers(t, db, 1)[0]
 
 			return tcase{
-				Reviewer: reviewer,
-				Removed:  true,
+				Actor:    document.SystemActor(),
+				Document: doc,
+				UserID:   userID,
+			}
+		},
+		"Reviewer without an approval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, false)
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewWithdrawn, doc, reviewer.UserID, false)},
+			}
+		},
+		"Reviewer with an approval": func(t *testing.T, db *DB) tcase {
+			doc, reviewer := prepReviewedBranch(t, db, true)
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Document: doc,
+				UserID:   reviewer.UserID,
+				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewWithdrawn, doc, reviewer.UserID, true)},
 			}
 		},
 	}
@@ -300,21 +673,20 @@ func Test_agent_DeleteBranchReviewer(t *testing.T) {
 				cancel()
 			}
 
-			removed, err := db.DeleteBranchReviewer(ctx, c.Reviewer.BranchID, c.Reviewer.UserID, c.Reviewer.OrganizationID)
+			err := db.DeleteBranchReviewer(ctx, c.Actor, c.Document, c.UserID)
 			testutil.RequireEqualError(t, c.Err, err)
 
-			if err != nil {
-				return
-			}
-
-			assert.Equal(t, c.Removed, removed)
-
-			assert.Nil(t, fetchStoredBranchReviewer(t, db, c.Reviewer))
+			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, document.BranchReviewer{
+				BranchID:       c.Document.BranchID,
+				UserID:         c.UserID,
+				OrganizationID: c.Document.OrganizationID,
+			}))
+			assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, c.Entries...)
 		})
 	}
 }
 
-func Test_agent_PromoteBranchApprovals(t *testing.T) {
+func Test_agent_promoteBranchApprovals(t *testing.T) {
 	// a concrete error must match exactly, while assert.AnError accepts
 	// any error. That proves the function stopped at the failing
 	// statement, because sqlmock answers any later call with an error of
@@ -491,7 +863,7 @@ func Test_agent_PromoteBranchApprovals(t *testing.T) {
 				ag = c.Agent
 			}
 
-			err := ag.PromoteBranchApprovals(ctx, c.FromBranchID, c.ToBranchID, c.OrganizationID)
+			err := ag.promoteBranchApprovals(ctx, c.FromBranchID, c.ToBranchID, c.OrganizationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
