@@ -79,6 +79,67 @@ func (a *agent) FetchDocumentBranchesByOrganizationID(ctx context.Context, organ
 	return branches, nil
 }
 
+// PersistDocumentBranch stores the branch as the editor sent it, and records
+// the change in its history and its activity log. It returns the id of the
+// content edit entry, or null when no one edited the content.
+func (a *agent) PersistDocumentBranch(ctx context.Context, before, after document.Document, ui document.UpdateInput) (null.Value[xid.ID], error) {
+	var editID null.Value[xid.ID]
+
+	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		ta := a.withTx(tx)
+
+		if err := ta.UpdateDocument(ctx, after); err != nil {
+			return err
+		}
+
+		// Hocuspocus also persists when it first loads a page, with no
+		// change.
+		if before.SnapshotEqual(after) {
+			return nil
+		}
+
+		// without authors, LastUpdatedBy still names an earlier editor.
+		var by null.String
+		if !ui.System && len(ui.Authors) > 0 {
+			by = after.LastUpdatedBy
+		}
+
+		historyEntryID, err := ta.RecordDocumentBranchHistoryEntry(ctx, after.BranchID, after.OrganizationID, by, false)
+		if err != nil {
+			return err
+		}
+
+		// a system write is in the history, but has no one to credit in the
+		// log.
+		if ui.System {
+			return nil
+		}
+
+		for _, e := range activity.NewValueChanges(before, after, ui) {
+			if _, err = ta.recordDocumentActivityEntry(ctx, tx, e); err != nil {
+				return err
+			}
+		}
+
+		if after.ContentEdited(before) {
+			for _, ed := range ui.Editors {
+				id, err := ta.recordDocumentActivityEntry(ctx, tx, activity.NewContentEdited(ed, after, historyEntryID))
+				if err != nil {
+					return err
+				}
+
+				if !editID.Valid {
+					editID = null.ValueFrom(id)
+				}
+			}
+		}
+
+		return nil
+	})
+
+	return editID, err
+}
+
 // MergeDocumentBranch stores target, which holds the source branch's
 // content, with the hooks, tags and approvals of the source branch in place
 // of its own. The target's comments are cleared. It records what the merge
@@ -86,7 +147,7 @@ func (a *agent) FetchDocumentBranchesByOrganizationID(ctx context.Context, organ
 func (a *agent) MergeDocumentBranch(ctx context.Context, actor document.Actor, source, target document.Document) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		var (
-			ta    = &agent{sql: tx, builder: a.builder, opts: a.opts}
+			ta    = a.withTx(tx)
 			orgID = target.OrganizationID
 			merge activity.Merge
 			err   error
@@ -167,7 +228,7 @@ func (a *agent) DeleteDocumentBranch(ctx context.Context, actor document.Actor, 
 		}
 
 		// the branch goes first, in the order a save locks them.
-		ta := &agent{sql: tx, builder: a.builder, opts: a.opts}
+		ta := a.withTx(tx)
 
 		if _, err := ta.DeleteDocumentCommentsByBranchID(ctx, doc.BranchID, doc.OrganizationID); err != nil {
 			return err

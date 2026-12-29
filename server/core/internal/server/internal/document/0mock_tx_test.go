@@ -11,7 +11,6 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
@@ -109,14 +108,11 @@ var _ Tx = &TxMock{}
 //			MergeDocumentBranchFunc: func(ctx context.Context, actor documentCore.Actor, source documentCore.Document, target documentCore.Document) error {
 //				panic("mock out the MergeDocumentBranch method")
 //			},
+//			PersistDocumentBranchFunc: func(ctx context.Context, before documentCore.Document, after documentCore.Document, ui documentCore.UpdateInput) (null.Value[xid.ID], error) {
+//				panic("mock out the PersistDocumentBranch method")
+//			},
 //			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 //				panic("mock out the RecordDocumentBranchHistoryEntry method")
-//			},
-//			RecordDocumentContentEditFunc: func(ctx context.Context, doc documentCore.Document, historyEntryID xid.ID, editors []documentCore.Actor) (null.Value[xid.ID], error) {
-//				panic("mock out the RecordDocumentContentEdit method")
-//			},
-//			RecordDocumentValueChangeFunc: func(ctx context.Context, e activity.Entry) error {
-//				panic("mock out the RecordDocumentValueChange method")
 //			},
 //			RequestBranchReviewerFunc: func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, userID string) error {
 //				panic("mock out the RequestBranchReviewer method")
@@ -126,9 +122,6 @@ var _ Tx = &TxMock{}
 //			},
 //			UnapproveBranchFunc: func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document) error {
 //				panic("mock out the UnapproveBranch method")
-//			},
-//			UpdateDocumentFunc: func(ctx context.Context, doc documentCore.Document) error {
-//				panic("mock out the UpdateDocument method")
 //			},
 //			UpdateDocumentBranchMetadataFunc: func(ctx context.Context, actor documentCore.Actor, before documentCore.Document, after documentCore.Document) error {
 //				panic("mock out the UpdateDocumentBranchMetadata method")
@@ -230,14 +223,11 @@ type TxMock struct {
 	// MergeDocumentBranchFunc mocks the MergeDocumentBranch method.
 	MergeDocumentBranchFunc func(ctx context.Context, actor documentCore.Actor, source documentCore.Document, target documentCore.Document) error
 
+	// PersistDocumentBranchFunc mocks the PersistDocumentBranch method.
+	PersistDocumentBranchFunc func(ctx context.Context, before documentCore.Document, after documentCore.Document, ui documentCore.UpdateInput) (null.Value[xid.ID], error)
+
 	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
 	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
-
-	// RecordDocumentContentEditFunc mocks the RecordDocumentContentEdit method.
-	RecordDocumentContentEditFunc func(ctx context.Context, doc documentCore.Document, historyEntryID xid.ID, editors []documentCore.Actor) (null.Value[xid.ID], error)
-
-	// RecordDocumentValueChangeFunc mocks the RecordDocumentValueChange method.
-	RecordDocumentValueChangeFunc func(ctx context.Context, e activity.Entry) error
 
 	// RequestBranchReviewerFunc mocks the RequestBranchReviewer method.
 	RequestBranchReviewerFunc func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, userID string) error
@@ -247,9 +237,6 @@ type TxMock struct {
 
 	// UnapproveBranchFunc mocks the UnapproveBranch method.
 	UnapproveBranchFunc func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document) error
-
-	// UpdateDocumentFunc mocks the UpdateDocument method.
-	UpdateDocumentFunc func(ctx context.Context, doc documentCore.Document) error
 
 	// UpdateDocumentBranchMetadataFunc mocks the UpdateDocumentBranchMetadata method.
 	UpdateDocumentBranchMetadataFunc func(ctx context.Context, actor documentCore.Actor, before documentCore.Document, after documentCore.Document) error
@@ -520,6 +507,17 @@ type TxMock struct {
 			// Target is the target argument value.
 			Target documentCore.Document
 		}
+		// PersistDocumentBranch holds details about calls to the PersistDocumentBranch method.
+		PersistDocumentBranch []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Before is the before argument value.
+			Before documentCore.Document
+			// After is the after argument value.
+			After documentCore.Document
+			// UI is the ui argument value.
+			UI documentCore.UpdateInput
+		}
 		// RecordDocumentBranchHistoryEntry holds details about calls to the RecordDocumentBranchHistoryEntry method.
 		RecordDocumentBranchHistoryEntry []struct {
 			// Ctx is the ctx argument value.
@@ -532,24 +530,6 @@ type TxMock struct {
 			By null.String
 			// Boundary is the boundary argument value.
 			Boundary bool
-		}
-		// RecordDocumentContentEdit holds details about calls to the RecordDocumentContentEdit method.
-		RecordDocumentContentEdit []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Doc is the doc argument value.
-			Doc documentCore.Document
-			// HistoryEntryID is the historyEntryID argument value.
-			HistoryEntryID xid.ID
-			// Editors is the editors argument value.
-			Editors []documentCore.Actor
-		}
-		// RecordDocumentValueChange holds details about calls to the RecordDocumentValueChange method.
-		RecordDocumentValueChange []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// E is the e argument value.
-			E activity.Entry
 		}
 		// RequestBranchReviewer holds details about calls to the RequestBranchReviewer method.
 		RequestBranchReviewer []struct {
@@ -571,13 +551,6 @@ type TxMock struct {
 			Ctx context.Context
 			// Actor is the actor argument value.
 			Actor documentCore.Actor
-			// Doc is the doc argument value.
-			Doc documentCore.Document
-		}
-		// UpdateDocument holds details about calls to the UpdateDocument method.
-		UpdateDocument []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
 			// Doc is the doc argument value.
 			Doc documentCore.Document
 		}
@@ -655,13 +628,11 @@ type TxMock struct {
 	lockInsertDocumentBranch             sync.RWMutex
 	lockLockOrganization                 sync.RWMutex
 	lockMergeDocumentBranch              sync.RWMutex
+	lockPersistDocumentBranch            sync.RWMutex
 	lockRecordDocumentBranchHistoryEntry sync.RWMutex
-	lockRecordDocumentContentEdit        sync.RWMutex
-	lockRecordDocumentValueChange        sync.RWMutex
 	lockRequestBranchReviewer            sync.RWMutex
 	lockRollback                         sync.RWMutex
 	lockUnapproveBranch                  sync.RWMutex
-	lockUpdateDocument                   sync.RWMutex
 	lockUpdateDocumentBranchMetadata     sync.RWMutex
 	lockUpdateDocumentCommentAnchor      sync.RWMutex
 	lockUpdateDocumentCommentsLostEdit   sync.RWMutex
@@ -1869,6 +1840,54 @@ func (mock *TxMock) MergeDocumentBranchCalls() []struct {
 	return calls
 }
 
+// PersistDocumentBranch calls PersistDocumentBranchFunc.
+func (mock *TxMock) PersistDocumentBranch(ctx context.Context, before documentCore.Document, after documentCore.Document, ui documentCore.UpdateInput) (null.Value[xid.ID], error) {
+	callInfo := struct {
+		Ctx    context.Context
+		Before documentCore.Document
+		After  documentCore.Document
+		UI     documentCore.UpdateInput
+	}{
+		Ctx:    ctx,
+		Before: before,
+		After:  after,
+		UI:     ui,
+	}
+	mock.lockPersistDocumentBranch.Lock()
+	mock.calls.PersistDocumentBranch = append(mock.calls.PersistDocumentBranch, callInfo)
+	mock.lockPersistDocumentBranch.Unlock()
+	if mock.PersistDocumentBranchFunc == nil {
+		var (
+			valueOut null.Value[xid.ID]
+			errOut   error
+		)
+		return valueOut, errOut
+	}
+	return mock.PersistDocumentBranchFunc(ctx, before, after, ui)
+}
+
+// PersistDocumentBranchCalls gets all the calls that were made to PersistDocumentBranch.
+// Check the length with:
+//
+//	len(mockedTx.PersistDocumentBranchCalls())
+func (mock *TxMock) PersistDocumentBranchCalls() []struct {
+	Ctx    context.Context
+	Before documentCore.Document
+	After  documentCore.Document
+	UI     documentCore.UpdateInput
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Before documentCore.Document
+		After  documentCore.Document
+		UI     documentCore.UpdateInput
+	}
+	mock.lockPersistDocumentBranch.RLock()
+	calls = mock.calls.PersistDocumentBranch
+	mock.lockPersistDocumentBranch.RUnlock()
+	return calls
+}
+
 // RecordDocumentBranchHistoryEntry calls RecordDocumentBranchHistoryEntryFunc.
 func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 	callInfo := struct {
@@ -1918,93 +1937,6 @@ func (mock *TxMock) RecordDocumentBranchHistoryEntryCalls() []struct {
 	mock.lockRecordDocumentBranchHistoryEntry.RLock()
 	calls = mock.calls.RecordDocumentBranchHistoryEntry
 	mock.lockRecordDocumentBranchHistoryEntry.RUnlock()
-	return calls
-}
-
-// RecordDocumentContentEdit calls RecordDocumentContentEditFunc.
-func (mock *TxMock) RecordDocumentContentEdit(ctx context.Context, doc documentCore.Document, historyEntryID xid.ID, editors []documentCore.Actor) (null.Value[xid.ID], error) {
-	callInfo := struct {
-		Ctx            context.Context
-		Doc            documentCore.Document
-		HistoryEntryID xid.ID
-		Editors        []documentCore.Actor
-	}{
-		Ctx:            ctx,
-		Doc:            doc,
-		HistoryEntryID: historyEntryID,
-		Editors:        editors,
-	}
-	mock.lockRecordDocumentContentEdit.Lock()
-	mock.calls.RecordDocumentContentEdit = append(mock.calls.RecordDocumentContentEdit, callInfo)
-	mock.lockRecordDocumentContentEdit.Unlock()
-	if mock.RecordDocumentContentEditFunc == nil {
-		var (
-			valueOut null.Value[xid.ID]
-			errOut   error
-		)
-		return valueOut, errOut
-	}
-	return mock.RecordDocumentContentEditFunc(ctx, doc, historyEntryID, editors)
-}
-
-// RecordDocumentContentEditCalls gets all the calls that were made to RecordDocumentContentEdit.
-// Check the length with:
-//
-//	len(mockedTx.RecordDocumentContentEditCalls())
-func (mock *TxMock) RecordDocumentContentEditCalls() []struct {
-	Ctx            context.Context
-	Doc            documentCore.Document
-	HistoryEntryID xid.ID
-	Editors        []documentCore.Actor
-} {
-	var calls []struct {
-		Ctx            context.Context
-		Doc            documentCore.Document
-		HistoryEntryID xid.ID
-		Editors        []documentCore.Actor
-	}
-	mock.lockRecordDocumentContentEdit.RLock()
-	calls = mock.calls.RecordDocumentContentEdit
-	mock.lockRecordDocumentContentEdit.RUnlock()
-	return calls
-}
-
-// RecordDocumentValueChange calls RecordDocumentValueChangeFunc.
-func (mock *TxMock) RecordDocumentValueChange(ctx context.Context, e activity.Entry) error {
-	callInfo := struct {
-		Ctx context.Context
-		E   activity.Entry
-	}{
-		Ctx: ctx,
-		E:   e,
-	}
-	mock.lockRecordDocumentValueChange.Lock()
-	mock.calls.RecordDocumentValueChange = append(mock.calls.RecordDocumentValueChange, callInfo)
-	mock.lockRecordDocumentValueChange.Unlock()
-	if mock.RecordDocumentValueChangeFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.RecordDocumentValueChangeFunc(ctx, e)
-}
-
-// RecordDocumentValueChangeCalls gets all the calls that were made to RecordDocumentValueChange.
-// Check the length with:
-//
-//	len(mockedTx.RecordDocumentValueChangeCalls())
-func (mock *TxMock) RecordDocumentValueChangeCalls() []struct {
-	Ctx context.Context
-	E   activity.Entry
-} {
-	var calls []struct {
-		Ctx context.Context
-		E   activity.Entry
-	}
-	mock.lockRecordDocumentValueChange.RLock()
-	calls = mock.calls.RecordDocumentValueChange
-	mock.lockRecordDocumentValueChange.RUnlock()
 	return calls
 }
 
@@ -2125,45 +2057,6 @@ func (mock *TxMock) UnapproveBranchCalls() []struct {
 	mock.lockUnapproveBranch.RLock()
 	calls = mock.calls.UnapproveBranch
 	mock.lockUnapproveBranch.RUnlock()
-	return calls
-}
-
-// UpdateDocument calls UpdateDocumentFunc.
-func (mock *TxMock) UpdateDocument(ctx context.Context, doc documentCore.Document) error {
-	callInfo := struct {
-		Ctx context.Context
-		Doc documentCore.Document
-	}{
-		Ctx: ctx,
-		Doc: doc,
-	}
-	mock.lockUpdateDocument.Lock()
-	mock.calls.UpdateDocument = append(mock.calls.UpdateDocument, callInfo)
-	mock.lockUpdateDocument.Unlock()
-	if mock.UpdateDocumentFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.UpdateDocumentFunc(ctx, doc)
-}
-
-// UpdateDocumentCalls gets all the calls that were made to UpdateDocument.
-// Check the length with:
-//
-//	len(mockedTx.UpdateDocumentCalls())
-func (mock *TxMock) UpdateDocumentCalls() []struct {
-	Ctx context.Context
-	Doc documentCore.Document
-} {
-	var calls []struct {
-		Ctx context.Context
-		Doc documentCore.Document
-	}
-	mock.lockUpdateDocument.RLock()
-	calls = mock.calls.UpdateDocument
-	mock.lockUpdateDocument.RUnlock()
 	return calls
 }
 

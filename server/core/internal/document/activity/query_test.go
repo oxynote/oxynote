@@ -6,7 +6,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -200,41 +199,4 @@ func Test_Page_Refs(t *testing.T) {
 
 	assert.Equal(t, "main", page.Entries[0].Branch.V.Name)
 	assert.Equal(t, "Parent", page.Entries[0].Data.(*DocumentMoved).Parent.V.Name)
-}
-
-func Test_Page_CommentRefs(t *testing.T) {
-	t.Parallel()
-
-	thread, change, replied, detached := &Thread{}, &CommentChange{}, &CommentReplied{}, &CommentDetached{}
-	page := Page{Entries: []Entry{{Data: thread}, {Data: &NoData{}}, {Data: change}, {Data: replied}, {Data: detached}}}
-
-	refs := page.CommentRefs()
-	require.Len(t, refs, 4)
-	assert.Same(t, &thread.Comment, refs[0])
-	assert.Same(t, &change.Comment, refs[1])
-	assert.Same(t, &replied.Comment, refs[2])
-	assert.Same(t, &detached.Comment, refs[3])
-}
-
-func Test_Page_SetComments(t *testing.T) {
-	t.Parallel()
-
-	c := comment.Comment{
-		ID:     xid.New(),
-		UserID: null.StringFrom("user1"),
-		Anchor: null.ValueFrom(comment.Anchor{Text: "quote"}),
-	}
-	gone := xid.New()
-
-	page := Page{Entries: []Entry{
-		{Data: &Thread{Comment: CommentRef{ID: c.ID}}},
-		{Data: &CommentChange{Comment: CommentRef{ID: c.ID}}},
-		{Data: &Thread{Comment: CommentRef{ID: gone}}},
-	}}
-	page.SetComments(map[xid.ID]comment.Comment{c.ID: c})
-
-	ref := CommentRef{ID: c.ID, AuthorID: c.UserID, Anchor: c.Anchor}
-	assert.Equal(t, &Thread{Comment: ref, Thread: &c}, page.Entries[0].Data)
-	assert.Equal(t, &CommentChange{Comment: ref}, page.Entries[1].Data)
-	assert.Equal(t, &Thread{Comment: CommentRef{ID: gone}}, page.Entries[2].Data)
 }

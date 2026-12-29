@@ -12,7 +12,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -215,24 +214,13 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 		Metadata   int
 		SearchJobs int
 		// CommentChecks is how many comment checks the persist schedules.
-		CommentChecks int
-		CheckErr      error
-		BranchID      xid.ID
-		// History is how many history entries the persist records.
-		History int
-		// HistoryBy is who the recorded entry is credited to.
-		HistoryBy                 null.String
+		CommentChecks             int
+		CheckErr                  error
+		BranchID                  xid.ID
 		FetchDocumentBranchUnsafe int
 		BeginTx                   int
-		UpdateDocument            int
+		PersistDocumentBranch     int
 		Rollback                  int
-		// Edits is how many times the persist asks for a content edit.
-		Edits int
-		// Editors is who the content edit is credited to.
-		Editors []documentCore.Actor
-		// Changes is how many times the persist records a rename or an
-		// icon change.
-		Changes int
 		// LostEdits holds the comments the persist took out of the branch
 		// or put back.
 		LostEdits []lostEdit
@@ -251,30 +239,10 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			SearchJobs:                1,
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
-		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
-			DB: &DBMock{
-				FetchDocumentBranchUnsafeFunc: func(context.Context, xid.ID, xid.ID) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return xid.ID{}, errors.New("boom")
-				},
-			},
-			Body:                      validBody,
-			RespCode:                  http.StatusInternalServerError,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
-			FetchDocumentBranchUnsafe: 1,
-			BeginTx:                   1,
-			UpdateDocument:            1,
-			Rollback:                  1,
-		},
+
 		"System write records an unattributed entry": {
 			DB: &DBMock{
 				FetchDocumentBranchUnsafeFunc: func(context.Context, xid.ID, xid.ID) (*documentCore.Document, error) {
@@ -290,11 +258,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Committed:                 1,
 			Metadata:                  1,
 			SearchJobs:                1,
-			History:                   1,
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
 		"Edit naming no authors records an unattributed entry": {
@@ -312,11 +278,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Committed:                 1,
 			Metadata:                  1,
 			SearchJobs:                1,
-			History:                   1,
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
 		"Edit is credited to each editor": {
@@ -325,43 +289,27 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 					return storedDoc(), nil
 				},
 			},
-			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return _historyEntryID, nil
-				},
-			},
+			Tx:                        &TxMock{},
 			Body:                      editBody,
 			RespCode:                  http.StatusOK,
 			Committed:                 1,
 			Metadata:                  1,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Editors:                   []documentCore.Actor{documentCore.UserActor("u1"), documentCore.MCPActor("u9", "c1")},
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 			CommentChecks:             1,
 		},
 		"Error returned by CommentManager.ScheduleCheck": {
-			DB: &DBMock{FetchDocumentBranchUnsafeFunc: stubText()},
-			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return _historyEntryID, nil
-				},
-			},
+			DB:                        &DBMock{FetchDocumentBranchUnsafeFunc: stubText()},
+			Tx:                        &TxMock{},
 			Body:                      editBody,
 			RespCode:                  http.StatusInternalServerError,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Editors:                   []documentCore.Actor{documentCore.UserActor("u1"), documentCore.MCPActor("u9", "c1")},
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 			CommentChecks:             1,
 			CheckErr:                  assert.AnError,
@@ -374,12 +322,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Committed:                 1,
 			Metadata:                  1,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 			CommentChecks:             1,
 			LostEdits:                 []lostEdit{{IDs: []string{"c1"}}},
@@ -392,82 +337,25 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Committed:                 1,
 			Metadata:                  1,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 			CommentChecks:             1,
 			LostEdits:                 []lostEdit{{IDs: []string{"c1"}}},
 		},
-		"Error returned by Tx.RecordDocumentContentEdit": {
-			DB: &DBMock{
-				FetchDocumentBranchUnsafeFunc: func(context.Context, xid.ID, xid.ID) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return _historyEntryID, nil
-				},
-				RecordDocumentContentEditFunc: func(context.Context, documentCore.Document, xid.ID, []documentCore.Actor) (null.Value[xid.ID], error) {
-					return null.Value[xid.ID]{}, errors.New("boom")
-				},
-			},
-			Body:                      editBody,
-			RespCode:                  http.StatusInternalServerError,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
-			FetchDocumentBranchUnsafe: 1,
-			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Editors:                   []documentCore.Actor{documentCore.UserActor("u1"), documentCore.MCPActor("u9", "c1")},
-			Rollback:                  1,
-		},
-		"Error returned by Tx.RecordDocumentValueChange": {
-			DB: &DBMock{
-				FetchDocumentBranchUnsafeFunc: func(context.Context, xid.ID, xid.ID) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				RecordDocumentValueChangeFunc: func(context.Context, activity.Entry) error {
-					return errors.New("boom")
-				},
-			},
-			Body:                      validBody,
-			RespCode:                  http.StatusInternalServerError,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
-			FetchDocumentBranchUnsafe: 1,
-			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Changes:                   1,
-			Rollback:                  1,
-		},
+
 		"Persist that takes a comment out": {
-			DB: &DBMock{FetchDocumentBranchUnsafeFunc: stubText(commented)},
-			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return _historyEntryID, nil
-				},
-			},
+			DB:                        &DBMock{FetchDocumentBranchUnsafeFunc: stubText(commented)},
+			Tx:                        &TxMock{},
 			Body:                      editBody,
 			RespCode:                  http.StatusOK,
 			Committed:                 1,
 			Metadata:                  1,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Editors:                   []documentCore.Actor{documentCore.UserActor("u1"), documentCore.MCPActor("u9", "c1")},
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 			CommentChecks:             1,
 			LostEdits:                 []lostEdit{{IDs: []string{"c1"}, Lost: true}},
@@ -475,9 +363,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 		"Error returned by Tx.UpdateDocumentCommentsLostEdit": {
 			DB: &DBMock{FetchDocumentBranchUnsafeFunc: stubText(commented)},
 			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return _historyEntryID, nil
-				},
 				UpdateDocumentCommentsLostEditFunc: func(context.Context, []string, xid.ID, string, null.Value[commentCore.LostEdit]) error {
 					return errors.New("boom")
 				},
@@ -485,13 +370,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Body:                      editBody,
 			RespCode:                  http.StatusInternalServerError,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Editors:                   []documentCore.Actor{documentCore.UserActor("u1"), documentCore.MCPActor("u9", "c1")},
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 			LostEdits:                 []lostEdit{{IDs: []string{"c1"}, Lost: true}},
 		},
@@ -569,22 +450,22 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
 		},
-		"Error returned by Tx.UpdateDocument": {
+		"Error returned by Tx.PersistDocumentBranch": {
 			DB: &DBMock{
 				FetchDocumentBranchUnsafeFunc: func(context.Context, xid.ID, xid.ID) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
 			},
 			Tx: &TxMock{
-				UpdateDocumentFunc: func(context.Context, documentCore.Document) error {
-					return errors.New("boom")
+				PersistDocumentBranchFunc: func(context.Context, documentCore.Document, documentCore.Document, documentCore.UpdateInput) (null.Value[xid.ID], error) {
+					return null.Value[xid.ID]{}, errors.New("boom")
 				},
 			},
 			Body:                      validBody,
 			RespCode:                  http.StatusInternalServerError,
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
 		"Error returned by SearchQueue.Enqueue": {
@@ -602,13 +483,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Body:                      validBody,
 			RespCode:                  http.StatusInternalServerError,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Changes:                   2,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
 		"Error returned by Tx.Commit": {
@@ -626,13 +503,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			RespCode:                  http.StatusInternalServerError,
 			Committed:                 1,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Changes:                   2,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
 		"Successful update": {
@@ -647,13 +520,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Committed:                 1,
 			Metadata:                  1,
 			SearchJobs:                1,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Changes:                   2,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
 		"Feature branch queues its own search job": {
@@ -669,13 +538,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Metadata:                  1,
 			SearchJobs:                1,
 			BranchID:                  _branchID2,
-			History:                   1,
-			HistoryBy:                 null.StringFrom("u9"),
 			FetchDocumentBranchUnsafe: 1,
 			BeginTx:                   1,
-			UpdateDocument:            1,
-			Edits:                     1,
-			Changes:                   2,
+			PersistDocumentBranch:     1,
 			Rollback:                  1,
 		},
 	}
@@ -715,7 +580,15 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			assertBranchRead(t, c.DB.FetchDocumentBranchUnsafeCalls())
 
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
-			assert.Len(t, c.Tx.UpdateDocumentCalls(), c.UpdateDocument)
+			assert.Len(t, c.Tx.PersistDocumentBranchCalls(), c.PersistDocumentBranch)
+
+			for _, p := range c.Tx.PersistDocumentBranchCalls() {
+				doc, err := c.DB.FetchDocumentBranchUnsafeFunc(t.Context(), _documentID, _branchID)
+				require.NoError(t, err)
+				assert.Equal(t, *doc, p.Before)
+				assert.Equal(t, doc.BranchID, p.After.BranchID)
+			}
+
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Equal(t, c.Metadata, cnt.metadata)
@@ -728,51 +601,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			}
 
 			assert.Len(t, commentMan.ScheduleCheckCalls(), c.CommentChecks)
-
-			// the entry is ordinary and records the persisted branch,
-			// credited to the last author. A system write is not
-			// credited to anyone.
-			hh := c.Tx.RecordDocumentBranchHistoryEntryCalls()
-			require.Len(t, hh, c.History)
-
-			if c.History > 0 {
-				branchID := c.BranchID
-				if branchID.IsZero() {
-					branchID = _branchID
-				}
-
-				assert.Equal(t, branchID, hh[0].BranchID)
-				assert.Equal(t, "org1", hh[0].OrganizationID)
-				assert.Equal(t, c.HistoryBy, hh[0].By)
-				assert.False(t, hh[0].Boundary)
-			}
-
-			ed := c.Tx.RecordDocumentContentEditCalls()
-			require.Len(t, ed, c.Edits)
-
-			if c.Edits > 0 {
-				assert.Equal(t, c.Editors, ed[0].Editors)
-			}
-
-			if len(c.Editors) > 0 {
-				assert.Equal(t, _branchID, ed[0].Doc.BranchID)
-				assert.Equal(t, _historyEntryID, ed[0].HistoryEntryID)
-			}
-
-			vv := c.Tx.RecordDocumentValueChangeCalls()
-			require.Len(t, vv, c.Changes)
-
-			if c.Changes > 0 {
-				assert.Equal(t, activity.TypeDocumentRenamed, vv[0].E.Type)
-				assert.Equal(t, &activity.ValueChange{From: "Doc", To: "Renamed"}, vv[0].E.Data)
-				assert.Equal(t, documentCore.MCPActor("u9", "c1"), vv[0].E.Actor)
-			}
-
-			if c.Changes > 1 {
-				assert.Equal(t, activity.TypeDocumentIconChanged, vv[1].E.Type)
-				assert.Equal(t, documentCore.UserActor("u1"), vv[1].E.Actor)
-				assert.Equal(t, &activity.ValueChange{To: "mingcute:file-code-fill"}, vv[1].E.Data)
-			}
 
 			assertLostEdits(t, c.Tx, c.LostEdits)
 

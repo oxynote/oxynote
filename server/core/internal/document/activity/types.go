@@ -2,7 +2,6 @@ package activity
 
 import (
 	"net/http"
-	"reflect"
 	"strings"
 	"time"
 
@@ -155,20 +154,12 @@ func (t Type) Category() Category {
 }
 
 // NewContentEdited creates the entry of an editor's edits to the branch,
-// starting at the given time in the given history entry.
-func NewContentEdited(actor document.Actor, doc document.Document, historyEntryID xid.ID, at time.Time) Entry {
-	return newEntry(
-		actor,
-		doc.OrganizationID,
-		doc.ID,
-		null.ValueFrom(doc.BranchID),
-		TypeContentEdited,
-		&ContentEdited{
-			FirstVersionID: historyEntryID,
-			LastVersionID:  historyEntryID,
-		},
-		at,
-	)
+// starting in the given history entry.
+func NewContentEdited(actor document.Actor, doc document.Document, historyEntryID xid.ID) Entry {
+	return newBranchEntry(actor, doc, TypeContentEdited, &ContentEdited{
+		FirstVersionID: historyEntryID,
+		LastVersionID:  historyEntryID,
+	})
 }
 
 // NewDocumentCreated creates the entry of a new document.
@@ -193,39 +184,28 @@ func NewDocumentMoved(actor document.Actor, organizationID string, documentID xi
 	})
 }
 
-// NewPersistActivity returns what a persist of the branch adds to its
-// log: the editors its content edit is credited to, and its rename and icon
-// change. A system write adds nothing.
-func NewPersistActivity(before, after document.Document, ui document.UpdateInput) ([]document.Actor, []Entry) {
-	if ui.System {
-		return nil, nil
-	}
+// NewValueChanges creates the entries of the rename and the icon change in a
+// save of the branch.
+func NewValueChanges(before, after document.Document, ui document.UpdateInput) []Entry {
+	var entries []Entry
 
-	var editors []document.Actor
-
-	if after.ContentEdited(before) {
-		editors = ui.Editors
-	}
-
-	var changes []Entry
-
-	// a persist after a failed one can carry a rename or an icon change
-	// with no one who made it, and that change is not recorded.
+	// a save after a failed one can carry a rename or an icon change with no
+	// one who made it, and that change is not recorded.
 	if after.DocumentName != before.DocumentName && ui.Renamer.Valid {
-		changes = append(changes, newBranchEntry(ui.Renamer.V, after, TypeDocumentRenamed, &ValueChange{
+		entries = append(entries, newBranchEntry(ui.Renamer.V, after, TypeDocumentRenamed, &ValueChange{
 			From: before.DocumentName,
 			To:   after.DocumentName,
 		}))
 	}
 
 	if after.Icon != before.Icon && ui.IconChanger.Valid {
-		changes = append(changes, newBranchEntry(ui.IconChanger.V, after, TypeDocumentIconChanged, &ValueChange{
+		entries = append(entries, newBranchEntry(ui.IconChanger.V, after, TypeDocumentIconChanged, &ValueChange{
 			From: before.Icon,
 			To:   after.Icon,
 		}))
 	}
 
-	return editors, changes
+	return entries
 }
 
 // NewBranchForked creates the entry of a new branch, on that branch.
@@ -235,7 +215,7 @@ func NewBranchForked(actor document.Actor, source, fork document.Document) Entry
 	})
 }
 
-// Merge holds what a merge replaced on the target branch.
+// Merge holds what a merge read and cleared, for its entry.
 type Merge struct {
 	// Reviewers specifies the reviewers of the source branch.
 	Reviewers []document.BranchReviewer
@@ -297,25 +277,49 @@ func NewBranchDeleted(actor document.Actor, doc document.Document) Entry {
 	return newBranchEntry(actor, doc, TypeBranchDeleted, &BranchDeleted{Name: doc.BranchName})
 }
 
-// NewReviewerEntry creates the entry of a review requested from a reviewer
-// or withdrawn. Both take back the reviewer's approval, and approvalReset
-// says whether there was one.
-func NewReviewerEntry(actor document.Actor, tp Type, doc document.Document, reviewerID string, approvalReset bool) Entry {
-	return newBranchEntry(actor, doc, tp, &ReviewerChange{
+// NewReviewRequested creates the entry of a review requested from a
+// reviewer. Asking takes back the approval they had, if any.
+func NewReviewRequested(actor document.Actor, doc document.Document, reviewerID string, approvalReset bool) Entry {
+	return newBranchEntry(actor, doc, TypeReviewRequested, &ReviewerChange{
 		ReviewerID:    reviewerID,
 		ApprovalReset: approvalReset,
 	})
 }
 
-// NewReviewEntry creates the entry of a review given or taken back on the
-// branch.
-func NewReviewEntry(actor document.Actor, tp Type, doc document.Document) Entry {
-	return newBranchEntry(actor, doc, tp, &NoData{})
+// NewReviewWithdrawn creates the entry of a reviewer removed along with the
+// approval they had, if any.
+func NewReviewWithdrawn(actor document.Actor, doc document.Document, reviewerID string, approvalReset bool) Entry {
+	return newBranchEntry(actor, doc, TypeReviewWithdrawn, &ReviewerChange{
+		ReviewerID:    reviewerID,
+		ApprovalReset: approvalReset,
+	})
 }
 
-// NewCommentEntry creates the entry of a comment created, resolved or
-// reopened.
-func NewCommentEntry(actor document.Actor, tp Type, c comment.Comment) Entry {
+// NewReviewApproved creates the entry of an approved branch.
+func NewReviewApproved(actor document.Actor, doc document.Document) Entry {
+	return newBranchEntry(actor, doc, TypeReviewApproved, &NoData{})
+}
+
+// NewReviewUnapproved creates the entry of an approval taken back.
+func NewReviewUnapproved(actor document.Actor, doc document.Document) Entry {
+	return newBranchEntry(actor, doc, TypeReviewUnapproved, &NoData{})
+}
+
+// NewCommentCreated creates the entry of a new comment.
+func NewCommentCreated(actor document.Actor, c comment.Comment) Entry {
+	return newCommentEntry(actor, TypeCommentCreated, c, &CommentCreated{
+		Comment: CommentRef{ID: c.ID},
+	}, timeutil.Now())
+}
+
+// NewCommentStatusChanged creates the entry of a comment that is now
+// resolved or open again.
+func NewCommentStatusChanged(actor document.Actor, c comment.Comment) Entry {
+	tp := TypeCommentReopened
+	if c.Resolved {
+		tp = TypeCommentResolved
+	}
+
 	return newCommentEntry(actor, tp, c, &CommentChange{
 		Comment: CommentRef{ID: c.ID},
 	}, timeutil.Now())
@@ -345,16 +349,14 @@ func newCommentEntry(actor document.Actor, tp Type, c comment.Comment, data any,
 	return newEntry(actor, c.OrganizationID, c.DocumentID, null.ValueFrom(c.BranchID), tp, data, at)
 }
 
-// NewTagEntry creates the entry of a tag assigned to or unassigned from
-// the branch.
-func NewTagEntry(actor document.Actor, tp Type, doc document.Document, t tag.Tag) Entry {
-	return newBranchEntry(actor, doc, tp, &TagChange{
-		Tag: TagRef{
-			ID:    t.ID,
-			Name:  t.TagName,
-			Color: t.Color,
-		},
-	})
+// NewTagAssigned creates the entry of a tag assigned to the branch.
+func NewTagAssigned(actor document.Actor, doc document.Document, t tag.Tag) Entry {
+	return newBranchEntry(actor, doc, TypeTagAssigned, &TagChange{Tag: newTagRef(t)})
+}
+
+// NewTagUnassigned creates the entry of a tag unassigned from the branch.
+func NewTagUnassigned(actor document.Actor, doc document.Document, t tag.Tag) Entry {
+	return newBranchEntry(actor, doc, TypeTagUnassigned, &TagChange{Tag: newTagRef(t)})
 }
 
 // NewHookCreated creates the entries of a new hook, which can trigger right
@@ -423,12 +425,12 @@ func newHookEntry(actor document.Actor, tp Type, h hook.Hook, data any) Entry {
 	return newEntry(actor, h.OrganizationID.String, h.DocumentID.V, h.BranchID, tp, data, timeutil.Now())
 }
 
-// NewRulesChanged creates the entry of a document's own access rules
+// NewAccessRulesChanged creates the entry of a document's own access rules
 // changing from before to after. A zero Rules is a document that owns
 // none, so after being zero means the document inherits its rules again.
 // teamNames names the teams either side grants. It returns false when
 // nothing changed.
-func NewRulesChanged(actor document.Actor, organizationID string, documentID xid.ID, before, after access.Rules, teamNames map[string]string) (Entry, bool) {
+func NewAccessRulesChanged(actor document.Actor, organizationID string, documentID xid.ID, before, after access.Rules, teamNames map[string]string) (Entry, bool) {
 	ac := newAccessChange(before, after, teamNames)
 	if !ac.Everyone.Valid && len(ac.Added)+len(ac.Removed)+len(ac.Changed) == 0 {
 		return Entry{}, false
@@ -440,73 +442,6 @@ func NewRulesChanged(actor document.Actor, organizationID string, documentID xid
 	}
 
 	return newDocumentEntry(actor, organizationID, documentID, tp, ac), true
-}
-
-// newAccessChange compares two sets of rules.
-func newAccessChange(before, after access.Rules, teamNames map[string]string) *AccessChange {
-	ac := &AccessChange{
-		Added:   []Grant{},
-		Removed: []Grant{},
-		Changed: []GrantChange{},
-	}
-
-	if before.Everyone != after.Everyone {
-		ac.Everyone = null.ValueFrom(EveryoneChange{
-			From: null.NewValue(before.Everyone, before.Everyone != ""),
-			To:   null.NewValue(after.Everyone, after.Everyone != ""),
-		})
-	}
-
-	old := make(map[access.Subject]access.Grant, len(before.Grants))
-	for _, g := range before.Grants {
-		old[g.Subject] = g
-	}
-
-	for _, g := range after.Grants {
-		prev, ok := old[g.Subject]
-		delete(old, g.Subject)
-
-		switch {
-		case !ok:
-			ac.Added = append(ac.Added, newGrant(g, teamNames))
-		case !reflect.DeepEqual(prev, g):
-			ac.Changed = append(ac.Changed, GrantChange{
-				From: newGrant(prev, teamNames),
-				To:   newGrant(g, teamNames),
-			})
-		}
-	}
-
-	for _, g := range before.Grants {
-		if _, ok := old[g.Subject]; ok {
-			ac.Removed = append(ac.Removed, newGrant(g, teamNames))
-		}
-	}
-
-	return ac
-}
-
-// newGrant returns the access grant with the name of its team.
-func newGrant(g access.Grant, teamNames map[string]string) Grant {
-	ng := Grant{
-		Subject: SubjectRef{
-			Type: g.Subject.Type,
-			ID:   g.Subject.ID,
-		},
-		Role:          g.Role,
-		Maintainer:    g.Maintainer,
-		MaintainerIDs: []string{},
-	}
-
-	if g.Subject.Type == access.SubjectGroup {
-		ng.Subject.Name = null.StringFrom(teamNames[g.Subject.ID])
-	}
-
-	if o, ok := g.Options.(access.GroupOptions); ok {
-		ng.MaintainerIDs = append(ng.MaintainerIDs, o.MaintainerIDs...)
-	}
-
-	return ng
 }
 
 // newBranchEntry creates an entry on the document's branch, made now.

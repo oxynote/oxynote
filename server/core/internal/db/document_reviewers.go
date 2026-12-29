@@ -45,7 +45,7 @@ func (a *agent) RequestBranchReviewer(ctx context.Context, actor document.Actor,
 		return a.insertDocumentActivityEntries(
 			ctx,
 			tx,
-			activity.NewReviewerEntry(actor, activity.TypeReviewRequested, doc, userID, reset),
+			activity.NewReviewRequested(actor, doc, userID, reset),
 		)
 	})
 }
@@ -64,7 +64,7 @@ func (a *agent) ApproveBranch(ctx context.Context, actor document.Actor, doc doc
 			return err
 		}
 
-		return a.insertDocumentActivityEntries(ctx, tx, activity.NewReviewEntry(actor, activity.TypeReviewApproved, doc))
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewReviewApproved(actor, doc))
 	})
 }
 
@@ -77,7 +77,7 @@ func (a *agent) UnapproveBranch(ctx context.Context, actor document.Actor, doc d
 			return err
 		}
 
-		return a.insertDocumentActivityEntries(ctx, tx, activity.NewReviewEntry(actor, activity.TypeReviewUnapproved, doc))
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewReviewUnapproved(actor, doc))
 	})
 }
 
@@ -153,7 +153,7 @@ func (a *agent) DeleteBranchReviewer(ctx context.Context, actor document.Actor, 
 		return a.insertDocumentActivityEntries(
 			ctx,
 			tx,
-			activity.NewReviewerEntry(actor, activity.TypeReviewWithdrawn, doc, userID, approved),
+			activity.NewReviewWithdrawn(actor, doc, userID, approved),
 		)
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
@@ -87,6 +88,7 @@ func selectStoredEntries(t *testing.T, db *DB, organizationID string, where sq.E
 
 	entries, err := db.fetchDocumentActivityEntries(
 		t.Context(),
+		db.sql,
 		db.selectDocumentActivityEntry(db.builder.Select(), organizationID).
 			Where(where).
 			OrderBy("created_at ASC", "id ASC"),
@@ -127,13 +129,6 @@ func assertRecorded(t *testing.T, db *DB, organizationID string, documentID xid.
 		require.NoError(t, err)
 		assert.JSONEq(t, string(expData), string(data))
 	}
-}
-
-// editsBy keeps the content edits of the actor.
-func editsBy(entries []activity.Entry, actor document.Actor) []activity.Entry {
-	return slices.DeleteFunc(slices.Clone(entries), func(e activity.Entry) bool {
-		return e.Type != activity.TypeContentEdited || e.Actor != actor
-	})
 }
 
 func Test_agent_RecordDocumentCommentDetached(t *testing.T) {
@@ -254,495 +249,177 @@ func Test_agent_insertDocumentActivityEntries(t *testing.T) {
 	}
 }
 
-func Test_agent_RecordDocumentContentEdit(t *testing.T) {
+func Test_agent_recordDocumentActivityEntry(t *testing.T) {
 	type tcase struct {
-		Doc            document.Document
-		HistoryEntryID xid.ID
-		Editors        []document.Actor
-		Err            error
-		// Check inspects the branch's entries, oldest first.
-		Check func(t *testing.T, entries []activity.Entry)
+		Stored []activity.Entry
+		Entry  activity.Entry
+		// Joins says that the last stored entry takes the change.
+		Joins bool
+		// Data is that entry's data afterwards. It is nil when the entry
+		// is deleted.
+		Data any
+		Err  error
 	}
 
-	// prep returns a branch and two users who can edit it.
-	prep := func(t *testing.T, db *DB) (document.Document, document.Actor, document.Actor) {
-		t.Helper()
+	now := timeutil.Now().Truncate(time.Microsecond)
 
-		branch := prepDocumentBranches(t, db, 1, nil)[0]
-		users := prepUsers(t, db, 2)
-
-		return *branch,
-			document.Actor{Kind: document.ActorKindUser, UserID: null.StringFrom(users[0])},
-			document.Actor{Kind: document.ActorKindUser, UserID: null.StringFrom(users[1])}
-	}
-
-	// prepEdit stores a content edit entry of the editor, made the given
-	// time ago.
-	prepEdit := func(t *testing.T, db *DB, doc document.Document, ed document.Actor, ago time.Duration) activity.Entry {
-		t.Helper()
-
-		return storedEntry(t, prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
-			*e = activity.NewContentEdited(ed, doc, xid.New(), timeutil.Now().Add(-ago).Truncate(time.Microsecond))
-		})[0])
-	}
-
-	cc := map[string]func(*testing.T, *DB) tcase{
-		"Non-existent document": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			doc.ID = xid.New()
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{alice},
-				Err:     assert.AnError,
-			}
-		},
-
-		"No editors": func(t *testing.T, db *DB) tcase {
-			doc, _, _ := prep(t, db)
-
-			return tcase{
-				Doc: doc,
-				Check: func(t *testing.T, entries []activity.Entry) {
-					assert.Empty(t, entries)
-				},
-			}
-		},
-		"First edit of an editor": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			historyEntryID := xid.New()
-
-			return tcase{
-				Doc:            doc,
-				HistoryEntryID: historyEntryID,
-				Editors:        []document.Actor{alice},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 1)
-					assert.Equal(t, alice, entries[0].Actor)
-					assert.Equal(t, activity.TypeContentEdited, entries[0].Type)
-					assert.Equal(t, &activity.ContentEdited{
-						FirstVersionID: historyEntryID,
-						LastVersionID:  historyEntryID,
-					}, entries[0].Data)
-					assert.WithinDuration(t, timeutil.Now(), entries[0].CreatedAt, time.Minute)
-				},
-			}
-		},
-		"Edit inside the window grows the open entry": func(t *testing.T, db *DB) tcase {
-			doc, alice, bob := prep(t, db)
-			sibling := prepDocumentBranches(t, db, 1, nil)[0]
-			now := timeutil.Now().Truncate(time.Microsecond)
-
-			// only a merge into the same branch, made after the entry last
-			// grew, closes it. None of these do: a merge before it, a
-			// merge into another branch and another editor's entry.
-			before := activity.NewBranchMerged(alice, *sibling, doc, activity.Merge{})
-			before.CreatedAt = now.Add(-20 * time.Minute)
-			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, before))
-
-			open := prepEdit(t, db, doc, alice, 10*time.Minute)
-			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, activity.NewBranchMerged(alice, doc, *sibling, activity.Merge{})))
-			prepEdit(t, db, doc, bob, time.Minute)
-
-			historyEntryID := xid.New()
-
-			return tcase{
-				Doc:            doc,
-				HistoryEntryID: historyEntryID,
-				Editors:        []document.Actor{alice},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					entries = editsBy(entries, alice)
-					require.Len(t, entries, 1)
-					assert.Equal(t, open.ID, entries[0].ID)
-					assert.Equal(t, open.CreatedAt, entries[0].CreatedAt)
-					assert.Equal(t, &activity.ContentEdited{
-						FirstVersionID: open.Data.(*activity.ContentEdited).FirstVersionID,
-						LastVersionID:  historyEntryID,
-					}, entries[0].Data)
-					assert.WithinDuration(t, timeutil.Now(), entries[0].UpdatedAt, time.Minute)
-				},
-			}
-		},
-		"Edit past the window opens a new entry": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			old := prepEdit(t, db, doc, alice, 31*time.Minute)
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{alice},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 2)
-					assert.Equal(t, old, entries[0])
-					assert.Equal(t, alice, entries[1].Actor)
-				},
-			}
-		},
-		"Each editor gets their own entry": func(t *testing.T, db *DB) tcase {
-			doc, alice, bob := prep(t, db)
-			open := prepEdit(t, db, doc, alice, time.Minute)
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{bob},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 2)
-					assert.Equal(t, open, entries[0])
-					assert.Equal(t, bob, entries[1].Actor)
-				},
-			}
-		},
-		"Two editors in one persist": func(t *testing.T, db *DB) tcase {
-			doc, alice, bob := prep(t, db)
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{alice, bob},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 2)
-					assert.ElementsMatch(
-						t,
-						[]document.Actor{alice, bob},
-						[]document.Actor{entries[0].Actor, entries[1].Actor},
-					)
-				},
-			}
-		},
-		"A user and their MCP client get separate entries": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			open := prepEdit(t, db, doc, alice, time.Minute)
-
-			mcp := document.MCPActor(alice.UserID.String, "client-1")
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{mcp},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 2)
-					assert.Equal(t, open, entries[0])
-					assert.Equal(t, mcp, entries[1].Actor)
-				},
-			}
-		},
-		"Two MCP clients of one user get separate entries": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-
-			desktop := document.MCPActor(alice.UserID.String, "desktop")
-			cursor := document.MCPActor(alice.UserID.String, "cursor")
-
-			open := prepEdit(t, db, doc, desktop, time.Minute)
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{cursor},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 2)
-					assert.Equal(t, open, entries[0])
-					assert.Equal(t, cursor, entries[1].Actor)
-				},
-			}
-		},
-		"An entry of another organization stays closed": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			foreign := prepEdit(t, db, doc, alice, 10*time.Minute)
-
-			_, err := db.sql.Exec(
-				"UPDATE document_activity_entries SET fk_organization_id = $1 WHERE id = $2",
-				prepOrganizations(t, db, 1)[0],
-				foreign.ID,
-			)
-			require.NoError(t, err)
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{alice},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 1)
-					assert.NotEqual(t, foreign.ID, entries[0].ID)
-					assert.Equal(t, activity.TypeContentEdited, entries[0].Type)
-				},
-			}
-		},
-		"An entry stays closed after a merge on its branch": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			sibling := prepDocumentBranches(t, db, 1, nil)[0]
-			old := prepEdit(t, db, doc, alice, 10*time.Minute)
-			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, activity.NewBranchMerged(alice, *sibling, doc, activity.Merge{})))
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{alice},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					entries = editsBy(entries, alice)
-					require.Len(t, entries, 2)
-					assert.Equal(t, old, entries[0])
-				},
-			}
-		},
-
-		"Another type of entry stays closed": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			other := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
-				e.Actor = alice
-				e.Branch = null.ValueFrom(activity.BranchRef{ID: doc.BranchID})
-				e.DocumentID = doc.ID
-				e.OrganizationID = doc.OrganizationID
-			})[0]
-
-			return tcase{
-				Doc:     doc,
-				Editors: []document.Actor{alice},
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 2)
-					assert.Equal(t, storedEntry(t, other), entries[0])
-					assert.Equal(t, activity.TypeContentEdited, entries[1].Type)
-				},
-			}
-		},
-	}
-
-	for cn, cfn := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			db := prepTempDB(t)
-			c := cfn(t, db)
-
-			first, err := db.RecordDocumentContentEdit(t.Context(), c.Doc, c.HistoryEntryID, c.Editors)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
-			entries := fetchStoredDocumentActivityEntries(t, db, c.Doc.OrganizationID, c.Doc.BranchID)
-			c.Check(t, entries)
-
-			if len(c.Editors) == 0 {
-				assert.False(t, first.Valid)
-
-				return
-			}
-
-			// the returned entry is the one that holds the first editor's
-			// newest edit.
-			edits := editsBy(entries, c.Editors[0])
-			assert.Equal(t, null.ValueFrom(edits[len(edits)-1].ID), first)
-		})
-	}
-}
-
-func Test_agent_RecordDocumentValueChange(t *testing.T) {
-	type tcase struct {
-		Entry activity.Entry
-		Err   error
-		// Result lists the values of the branch's renames afterwards,
-		// oldest first.
-		Result []activity.ValueChange
-	}
-
-	// rename returns the entry of a rename made the given time ago.
-	rename := func(actor document.Actor, doc document.Document, from, to string, ago time.Duration) activity.Entry {
-		before, after := doc, doc
-		before.BranchName, after.BranchName = from, to
-
-		e := activity.NewBranchUpdated(actor, before, after)[0]
-		e.Type = activity.TypeDocumentRenamed
-		e.CreatedAt = timeutil.Now().Add(-ago).Truncate(time.Microsecond)
+	// ago returns the entry as made the given number of minutes ago.
+	ago := func(minutes int, e activity.Entry) activity.Entry {
+		e.CreatedAt = now.Add(-time.Duration(minutes) * time.Minute)
 		e.UpdatedAt = e.CreatedAt
 
 		return e
 	}
 
-	// prep returns a branch and two users who can rename it.
-	prep := func(t *testing.T, db *DB) (document.Document, document.Actor, document.Actor) {
-		t.Helper()
+	rename := func(actor document.Actor, doc document.Document, from, to string) activity.Entry {
+		before, after := doc, doc
+		before.DocumentName, after.DocumentName = from, to
 
-		users := prepUsers(t, db, 2)
-
-		return *prepDocumentBranches(t, db, 1, nil)[0], document.UserActor(users[0]), document.UserActor(users[1])
+		return ago(0, activity.NewValueChanges(before, after, document.UpdateInput{Renamer: null.ValueFrom(actor)})[0])
 	}
 
-	cc := map[string]func(*testing.T, *DB) tcase{
-		"Non-existent document": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
+	edit := func(actor document.Actor, doc document.Document, versionID xid.ID) activity.Entry {
+		return ago(0, activity.NewContentEdited(actor, doc, versionID))
+	}
+
+	v1, v2 := xid.New(), xid.New()
+
+	cc := map[string]func(doc, sibling document.Document, alice, bob document.Actor) tcase{
+		"Non-existent document": func(doc, _ document.Document, alice, _ document.Actor) tcase {
 			doc.ID = xid.New()
 
+			return tcase{Entry: edit(alice, doc, v1), Err: assert.AnError}
+		},
+		"First edit": func(doc, _ document.Document, alice, _ document.Actor) tcase {
+			return tcase{Entry: edit(alice, doc, v1)}
+		},
+		"Edit inside the window": func(doc, _ document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry: rename(alice, doc, "a", "b", 0),
-				Err:   assert.AnError,
+				Stored: []activity.Entry{ago(29, edit(alice, doc, v1))},
+				Entry:  edit(alice, doc, v2),
+				Joins:  true,
+				Data:   &activity.ContentEdited{FirstVersionID: v1, LastVersionID: v2},
 			}
 		},
-		"First change": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-
+		"Edit past the window": func(doc, _ document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "a", "b", 0),
-				Result: []activity.ValueChange{{From: "a", To: "b"}},
+				Stored: []activity.Entry{ago(31, edit(alice, doc, v1))},
+				Entry:  edit(alice, doc, v2),
 			}
 		},
-		"Later change of the same person joins the first": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, rename(alice, doc, "a", "b", time.Minute)))
-
+		"Edit after another person's": func(doc, _ document.Document, alice, bob document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "b", "c", 0),
-				Result: []activity.ValueChange{{From: "a", To: "c"}},
+				Stored: []activity.Entry{ago(1, edit(bob, doc, v1)), ago(10, edit(alice, doc, v1))},
+				Entry:  edit(alice, doc, v2),
+				Joins:  true,
+				Data:   &activity.ContentEdited{FirstVersionID: v1, LastVersionID: v2},
 			}
 		},
-		"Change back to the first value leaves no entry": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, rename(alice, doc, "a", "b", time.Minute)))
-
+		"Edit of another person": func(doc, _ document.Document, alice, bob document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "b", "a", 0),
-				Result: []activity.ValueChange{},
+				Stored: []activity.Entry{ago(1, edit(alice, doc, v1))},
+				Entry:  edit(bob, doc, v2),
 			}
 		},
-		"Change past the window": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, rename(alice, doc, "a", "b", 31*time.Minute)))
-
+		"Edit of the person's MCP client": func(doc, _ document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "b", "c", 0),
-				Result: []activity.ValueChange{{From: "a", To: "b"}, {From: "b", To: "c"}},
+				Stored: []activity.Entry{ago(1, edit(alice, doc, v1))},
+				Entry:  edit(document.MCPActor(alice.UserID.String, "client-1"), doc, v2),
 			}
 		},
-		"Change after another person's": func(t *testing.T, db *DB) tcase {
-			doc, alice, bob := prep(t, db)
-			require.NoError(t, db.insertDocumentActivityEntries(
-				t.Context(),
-				db.sql,
-				rename(alice, doc, "a", "b", 2*time.Minute),
-				rename(bob, doc, "b", "c", time.Minute),
-			))
-
+		"Edit of another MCP client of the person": func(doc, _ document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "c", "d", 0),
-				Result: []activity.ValueChange{{From: "a", To: "b"}, {From: "b", To: "c"}, {From: "c", To: "d"}},
+				Stored: []activity.Entry{ago(1, edit(document.MCPActor(alice.UserID.String, "desktop"), doc, v1))},
+				Entry:  edit(document.MCPActor(alice.UserID.String, "cursor"), doc, v2),
 			}
 		},
-		"Change after a merge": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			source := doc
-			source.BranchID = xid.New()
-
-			merge := activity.NewBranchMerged(alice, source, doc, activity.Merge{})
-			merge.CreatedAt = timeutil.Now().Add(-time.Minute)
-
-			require.NoError(t, db.insertDocumentActivityEntries(
-				t.Context(),
-				db.sql,
-				rename(alice, doc, "a", "b", 2*time.Minute),
-				merge,
-			))
-
+		"Edit on another branch": func(doc, sibling document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "b", "c", 0),
-				Result: []activity.ValueChange{{From: "a", To: "b"}, {From: "b", To: "c"}},
+				Stored: []activity.Entry{ago(1, edit(alice, sibling, v1))},
+				Entry:  edit(alice, doc, v2),
 			}
 		},
-		"Change after the branch was merged into another": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			target := doc
-			target.BranchID = xid.New()
-
-			merge := activity.NewBranchMerged(alice, doc, target, activity.Merge{})
-			merge.CreatedAt = timeutil.Now().Add(-time.Minute)
-
-			require.NoError(t, db.insertDocumentActivityEntries(
-				t.Context(),
-				db.sql,
-				rename(alice, doc, "a", "b", 2*time.Minute),
-				merge,
-			))
-
+		"Edit after a merge before the entry": func(doc, sibling document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "b", "a", 0),
-				Result: []activity.ValueChange{{From: "a", To: "b"}, {From: "b", To: "a"}},
+				Stored: []activity.Entry{
+					ago(20, activity.NewBranchMerged(alice, sibling, doc, activity.Merge{})),
+					ago(10, edit(alice, doc, v1)),
+				},
+				Entry: edit(alice, doc, v2),
+				Joins: true,
+				Data:  &activity.ContentEdited{FirstVersionID: v1, LastVersionID: v2},
 			}
 		},
-		"Change on another branch": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
-			other := doc
-			other.BranchID = xid.New()
-			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, rename(alice, other, "a", "b", time.Minute)))
-
+		"Edit after a merge into the branch": func(doc, sibling document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  rename(alice, doc, "b", "c", 0),
-				Result: []activity.ValueChange{{From: "b", To: "c"}},
+				Stored: []activity.Entry{
+					ago(10, edit(alice, doc, v1)),
+					ago(5, activity.NewBranchMerged(alice, sibling, doc, activity.Merge{})),
+				},
+				Entry: edit(alice, doc, v2),
 			}
 		},
-	}
-
-	for cn, cfn := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			db := prepTempDB(t)
-			c := cfn(t, db)
-
-			err := db.RecordDocumentValueChange(t.Context(), c.Entry)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
-			res := []activity.ValueChange{}
-
-			for _, e := range selectStoredEntries(t, db, c.Entry.OrganizationID, sq.Eq{
-				"fk_branch_id": c.Entry.Branch.V.ID,
-				"type":         c.Entry.Type,
-			}) {
-				res = append(res, *e.Data.(*activity.ValueChange))
-			}
-
-			assert.Equal(t, c.Result, res)
-		})
-	}
-}
-
-func Test_agent_recordDocumentActivityEntry(t *testing.T) {
-	type tcase struct {
-		CancelledContext bool
-		Entry            activity.Entry
-		Result           xid.ID
-		Data             *activity.ValueChange
-		Err              error
-	}
-
-	cc := map[string]func(*testing.T, *DB) tcase{
-		"Cancelled context": func(t *testing.T, db *DB) tcase {
+		"Edit after the branch was merged into another": func(doc, sibling document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				CancelledContext: true,
-				Entry:            prepDocumentActivityEntries(t, db, 1, nil)[0],
-				Err:              assert.AnError,
+				Stored: []activity.Entry{
+					ago(10, edit(alice, doc, v1)),
+					ago(5, activity.NewBranchMerged(alice, doc, sibling, activity.Merge{})),
+				},
+				Entry: edit(alice, doc, v2),
 			}
 		},
-		"No open entry": func(t *testing.T, db *DB) tcase {
-			e := prepDocumentActivityEntries(t, db, 1, nil)[0]
-			e.ID = xid.New()
-			e.Type = activity.TypeDocumentRenamed
-
+		"Rename after an edit": func(doc, _ document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  e,
-				Result: e.ID,
-				Data:   &activity.ValueChange{From: "old", To: "new"},
+				Stored: []activity.Entry{ago(1, edit(alice, doc, v1))},
+				Entry:  rename(alice, doc, "a", "b"),
 			}
 		},
-		"Open entry": func(t *testing.T, db *DB) tcase {
-			open := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
-				e.Actor = document.UserActor(prepUsers(t, db, 1)[0])
-			})[0]
-
-			e := open
-			e.ID = xid.New()
-			e.Data = &activity.ValueChange{From: "new", To: "newest"}
-
+		"Rename again": func(doc, _ document.Document, alice, _ document.Actor) tcase {
 			return tcase{
-				Entry:  e,
-				Result: open.ID,
-				Data:   &activity.ValueChange{From: "old", To: "newest"},
+				Stored: []activity.Entry{ago(1, rename(alice, doc, "a", "b"))},
+				Entry:  rename(alice, doc, "b", "c"),
+				Joins:  true,
+				Data:   &activity.ValueChange{From: "a", To: "c"},
+			}
+		},
+		"Rename back to the first name": func(doc, _ document.Document, alice, _ document.Actor) tcase {
+			return tcase{
+				Stored: []activity.Entry{ago(1, rename(alice, doc, "a", "b"))},
+				Entry:  rename(alice, doc, "b", "a"),
+				Joins:  true,
+			}
+		},
+		"Rename after another person's": func(doc, _ document.Document, alice, bob document.Actor) tcase {
+			return tcase{
+				Stored: []activity.Entry{ago(2, rename(alice, doc, "a", "b")), ago(1, rename(bob, doc, "b", "c"))},
+				Entry:  rename(alice, doc, "c", "d"),
+			}
+		},
+		"Rename after others brought the name back": func(doc, _ document.Document, alice, bob document.Actor) tcase {
+			return tcase{
+				Stored: []activity.Entry{
+					ago(2, rename(bob, doc, "b", "c")),
+					ago(1, rename(document.MCPActor(bob.UserID.String, "client-1"), doc, "c", "b")),
+					ago(3, rename(alice, doc, "a", "b")),
+				},
+				Entry: rename(alice, doc, "b", "d"),
+				Joins: true,
+				Data:  &activity.ValueChange{From: "a", To: "d"},
+			}
+		},
+		"Rename after one that was not recorded": func(doc, _ document.Document, alice, _ document.Actor) tcase {
+			return tcase{
+				Stored: []activity.Entry{ago(1, rename(alice, doc, "a", "b"))},
+				Entry:  rename(alice, doc, "c", "d"),
+			}
+		},
+		"Rename back after the branch was merged into another": func(doc, sibling document.Document, alice, _ document.Actor) tcase {
+			return tcase{
+				Stored: []activity.Entry{
+					ago(2, rename(alice, doc, "a", "b")),
+					ago(1, activity.NewBranchMerged(alice, doc, sibling, activity.Merge{})),
+				},
+				Entry: rename(alice, doc, "b", "a"),
 			}
 		},
 	}
@@ -752,21 +429,23 @@ func Test_agent_recordDocumentActivityEntry(t *testing.T) {
 			t.Parallel()
 
 			db := prepTempDB(t)
-			c := cfn(t, db)
+			doc := *prepDocumentBranches(t, db, 1, nil)[0]
+			users := prepUsers(t, db, 2)
 
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
+			sibling := doc
+			sibling.BranchID = xid.New()
+			sibling.BranchName = "sibling"
+			sibling.Default = false
+
+			c := cfn(doc, sibling, document.UserActor(users[0]), document.UserActor(users[1]))
+			require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, c.Stored...))
 
 			var id xid.ID
 
 			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
-				if c.CancelledContext {
-					cancel()
-				}
-
 				var err error
 
-				id, err = db.recordDocumentActivityEntry(ctx, tx, c.Entry, db.selectOpenDocumentActivityEntry(c.Entry), "to")
+				id, err = db.recordDocumentActivityEntry(t.Context(), tx, c.Entry)
 
 				return err
 			})
@@ -776,13 +455,144 @@ func Test_agent_recordDocumentActivityEntry(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, c.Result, id)
+			exp := append(slices.Clone(c.Stored), c.Entry)
 
-			stored := selectStoredEntries(t, db, c.Entry.OrganizationID, sq.Eq{"id": id})
-			require.Len(t, stored, 1)
-			assert.Equal(t, c.Data, stored[0].Data)
+			if c.Joins {
+				last := c.Stored[len(c.Stored)-1]
+				assert.Equal(t, last.ID, id)
+
+				exp = slices.Clone(c.Stored[:len(c.Stored)-1])
+
+				if c.Data != nil {
+					last.Data = c.Data
+					last.UpdatedAt = c.Entry.CreatedAt
+					exp = append(exp, last)
+				}
+			} else {
+				assert.Equal(t, c.Entry.ID, id)
+			}
+
+			assert.ElementsMatch(t, exp, selectStoredEntries(t, db, doc.OrganizationID, sq.Eq{"fk_document_id": doc.ID}))
 		})
 	}
+
+	t.Run("Error returned by the merge lookup", func(t *testing.T) {
+		t.Parallel()
+
+		a, mock := prepMockDB(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		mock.ExpectQuery("SELECT MAX").WillReturnError(assert.AnError)
+		mock.ExpectRollback()
+
+		err := sqlutil.WrapTx(t.Context(), a.sql, func(tx *sqlx.Tx) error {
+			_, err := a.recordDocumentActivityEntry(t.Context(), tx, activity.NewContentEdited(document.SystemActor(), document.Document{}, v1))
+
+			return err
+		})
+		testutil.AssertEqualError(t, assert.AnError, err)
+	})
+}
+
+func Test_agent_updateDocumentActivityEntry(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	entries := prepDocumentActivityEntries(t, db, 2, nil)
+
+	e := entries[0]
+	e.Data = &activity.ValueChange{From: "a", To: "b"}
+	e.UpdatedAt = e.CreatedAt.Add(time.Minute)
+
+	require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+		return db.updateDocumentActivityEntry(t.Context(), tx, e)
+	}))
+	assert.Equal(
+		t,
+		[]activity.Entry{entries[1], e},
+		fetchStoredDocumentActivityEntries(t, db, e.OrganizationID, e.Branch.V.ID),
+	)
+}
+
+func Test_agent_deleteDocumentActivityEntry(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	entries := prepDocumentActivityEntries(t, db, 2, nil)
+
+	require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+		return db.deleteDocumentActivityEntry(t.Context(), tx, entries[0].ID)
+	}))
+	assert.Equal(
+		t,
+		entries[1:],
+		fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].Branch.V.ID),
+	)
+}
+
+func Test_agent_fetchNewestDocumentActivityEntry(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	entries := prepDocumentActivityEntries(t, db, 2, nil)
+
+	other := entries[0]
+	other.Type = activity.TypeBranchDeleted
+
+	foreign := entries[0]
+	foreign.OrganizationID = prepOrganizations(t, db, 1)[0]
+
+	require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+		res, err := db.fetchNewestDocumentActivityEntry(t.Context(), tx, entries[1])
+		require.NoError(t, err)
+		assert.Equal(t, &entries[0], res)
+
+		for _, e := range []activity.Entry{other, foreign} {
+			res, err = db.fetchNewestDocumentActivityEntry(t.Context(), tx, e)
+			require.NoError(t, err)
+			assert.Nil(t, res)
+		}
+
+		return nil
+	}))
+}
+
+func Test_agent_fetchLastMergeTime(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	doc := *prepDocumentBranches(t, db, 1, nil)[0]
+
+	source, unrelated := doc, doc
+	source.BranchID, unrelated.BranchID = xid.New(), xid.New()
+
+	older := activity.NewBranchMerged(document.SystemActor(), source, doc, activity.Merge{})
+	older.CreatedAt = older.CreatedAt.Add(-time.Hour)
+
+	newer := activity.NewBranchMerged(document.SystemActor(), source, doc, activity.Merge{})
+	newer.CreatedAt = newer.CreatedAt.Truncate(time.Microsecond)
+	require.NoError(t, db.insertDocumentActivityEntries(t.Context(), db.sql, older, newer))
+
+	foreign := doc
+	foreign.OrganizationID = prepOrganizations(t, db, 1)[0]
+
+	require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+		for _, c := range []struct {
+			Doc    document.Document
+			Result time.Time
+		}{
+			{Doc: doc, Result: newer.CreatedAt},
+			{Doc: source, Result: newer.CreatedAt},
+			{Doc: unrelated},
+			{Doc: foreign},
+		} {
+			at, err := db.fetchLastMergeTime(t.Context(), tx, activity.NewContentEdited(document.SystemActor(), c.Doc, xid.New()))
+			require.NoError(t, err)
+			assert.True(t, c.Result.Equal(at))
+		}
+
+		return nil
+	}))
 }
 
 // entryIDs returns the ids of the page's entries in order.
@@ -972,8 +782,8 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 
 			entries := prepLog(t, db, branch,
 				activity.NewDocumentCreated(document.SystemActor(), *branch),
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, *branch),
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, document.Document{BranchID: xid.New()}),
+				activity.NewReviewApproved(document.SystemActor(), *branch),
+				activity.NewReviewApproved(document.SystemActor(), document.Document{BranchID: xid.New()}),
 			)
 
 			return tcase{
@@ -986,7 +796,7 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 			branch := prepDocumentBranches(t, db, 1, nil)[0]
 			entries := prepLog(t, db, branch,
 				activity.NewDocumentCreated(document.SystemActor(), *branch),
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, *branch),
+				activity.NewReviewApproved(document.SystemActor(), *branch),
 				activity.NewBranchDeleted(document.SystemActor(), *branch),
 			)
 
@@ -1007,8 +817,8 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 			entries := prepLog(t, db, branch,
 				activity.NewDocumentCreated(document.SystemActor(), *branch),
 				activity.NewBranchMerged(document.SystemActor(), *branch, target, activity.Merge{}),
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, target),
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, *branch),
+				activity.NewReviewApproved(document.SystemActor(), target),
+				activity.NewReviewApproved(document.SystemActor(), *branch),
 				// a fork belongs to the new branch only.
 				activity.NewBranchForked(document.SystemActor(), *branch, target),
 			)
@@ -1026,9 +836,9 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 			second.BranchID, merged.BranchID, other.BranchID = xid.New(), xid.New(), xid.New()
 
 			entries := prepLog(t, db, branch,
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, *branch),
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, second),
-				activity.NewReviewEntry(document.SystemActor(), activity.TypeReviewApproved, other),
+				activity.NewReviewApproved(document.SystemActor(), *branch),
+				activity.NewReviewApproved(document.SystemActor(), second),
+				activity.NewReviewApproved(document.SystemActor(), other),
 				activity.NewBranchMerged(document.SystemActor(), merged, other, activity.Merge{}),
 			)
 
@@ -1073,10 +883,10 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 				activity.NewCommentReplied(document.MCPActor(users[1], "client"), c[0], comment.Reply{ID: xid.New()}),
 				activity.NewCommentReplied(document.UserActor(users[1]), c[1], comment.Reply{ID: xid.New()}),
 				activity.NewCommentReplied(document.UserActor(users[0]), c[2], comment.Reply{ID: xid.New()}),
-				activity.NewCommentEntry(document.UserActor(users[0]), activity.TypeCommentResolved, c[1]),
-				activity.NewCommentEntry(document.UserActor(users[0]), activity.TypeCommentCreated, c[0]),
-				activity.NewCommentEntry(document.UserActor(users[0]), activity.TypeCommentCreated, c[1]),
-				activity.NewCommentEntry(document.UserActor(users[0]), activity.TypeCommentCreated, c[2]),
+				activity.NewCommentStatusChanged(document.UserActor(users[0]), c[1]),
+				activity.NewCommentCreated(document.UserActor(users[0]), c[0]),
+				activity.NewCommentCreated(document.UserActor(users[0]), c[1]),
+				activity.NewCommentCreated(document.UserActor(users[0]), c[2]),
 			)
 
 			return tcase{
@@ -1161,10 +971,10 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 
 			entries := prepLog(t, db, branch,
 				activity.NewCommentDetached(c[0], comment.LostEdit{}),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentResolved, c[0]),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentResolved, c[1]),
+				activity.NewCommentStatusChanged(document.SystemActor(), c[0]),
+				activity.NewCommentStatusChanged(document.SystemActor(), c[1]),
 				activity.NewCommentReplied(document.SystemActor(), c[0], reply),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c[0]),
+				activity.NewCommentCreated(document.SystemActor(), c[0]),
 			)
 
 			return tcase{
@@ -1204,13 +1014,13 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 
 			branch := &document.Document{ID: c[0].DocumentID, OrganizationID: c[0].OrganizationID}
 			entries := prepLog(t, db, branch,
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c[0]),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c[1]),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c[2]),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c[3]),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c[4]),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c[5]),
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentReopened, c[0]),
+				activity.NewCommentCreated(document.SystemActor(), c[0]),
+				activity.NewCommentCreated(document.SystemActor(), c[1]),
+				activity.NewCommentCreated(document.SystemActor(), c[2]),
+				activity.NewCommentCreated(document.SystemActor(), c[3]),
+				activity.NewCommentCreated(document.SystemActor(), c[4]),
+				activity.NewCommentCreated(document.SystemActor(), c[5]),
+				activity.NewCommentStatusChanged(document.SystemActor(), c[0]),
 			)
 
 			return tcase{
@@ -1244,8 +1054,8 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 
 			versions := prepHistoryEntries(t, db, doc, 2)
 			entries := prepLog(t, db, doc,
-				activity.NewCommentEntry(document.SystemActor(), activity.TypeCommentCreated, c),
-				activity.NewContentEdited(document.SystemActor(), *doc, versions[1].ID, time.Time{}),
+				activity.NewCommentCreated(document.SystemActor(), c),
+				activity.NewContentEdited(document.SystemActor(), *doc, versions[1].ID),
 			)
 
 			return tcase{
@@ -1254,7 +1064,7 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 				Result:         ids(entries, 0, 1),
 				Check: func(t *testing.T, _ *DB, page activity.Page) {
 					assert.Equal(t, doc.BranchName, page.Entries[0].Branch.V.Name)
-					assert.Equal(t, c.ID, page.Entries[0].Data.(*activity.Thread).Thread.ID)
+					assert.Equal(t, c.ID, page.Entries[0].Data.(*activity.CommentCreated).Thread.ID)
 					assert.True(t, page.Entries[1].Data.(*activity.ContentDiff).Snapshots.Valid)
 				},
 			}
@@ -1344,7 +1154,7 @@ func Test_agent_fetchDocumentActivityEntries(t *testing.T) {
 				cancel()
 			}
 
-			res, err := db.fetchDocumentActivityEntries(ctx, db.selectDocumentActivityEntry(db.builder.Select(), c.OrganizationID))
+			res, err := db.fetchDocumentActivityEntries(ctx, db.sql, db.selectDocumentActivityEntry(db.builder.Select(), c.OrganizationID))
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

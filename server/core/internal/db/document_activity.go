@@ -2,163 +2,49 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
-	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
-	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
-	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
 )
-
-// _activityEntryWindow is how long an entry keeps taking the later changes
-// of the same kind its actor makes.
-const _activityEntryWindow = 30 * time.Minute
 
 // RecordDocumentCommentDetached records the edit that detached the comment.
 func (a *agent) RecordDocumentCommentDetached(ctx context.Context, c comment.Comment, le comment.LostEdit) error {
 	return a.insertDocumentActivityEntries(ctx, a.sql, activity.NewCommentDetached(c, le))
 }
 
-// RecordDocumentContentEdit adds a save to the content edit entry of each
-// of its editors, up to the given history entry. It returns the id of the
-// first editor's entry. It runs in the transaction that wrote the branch,
-// because that write keeps two saves from both opening an entry.
-func (a *agent) RecordDocumentContentEdit(
-	ctx context.Context,
-	doc document.Document,
-	historyEntryID xid.ID,
-	editors []document.Actor,
-) (null.Value[xid.ID], error) {
-	var first null.Value[xid.ID]
-
-	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		for _, ed := range editors {
-			e := activity.NewContentEdited(ed, doc, historyEntryID, timeutil.Now())
-
-			id, err := a.recordDocumentActivityEntry(ctx, tx, e, a.selectOpenDocumentActivityEntry(e), "lastVersionId")
-			if err != nil {
-				return err
-			}
-
-			if !first.Valid {
-				first = null.ValueFrom(id)
-			}
-		}
-
-		return nil
-	})
-
-	return first, err
-}
-
-// RecordDocumentValueChange adds a rename or an icon change to its actor's
-// entry, unless another change of that kind or a merge of the branch came
-// after it. An entry that is back at its first value is deleted. It runs in the transaction that wrote
-// the branch, like RecordDocumentContentEdit.
-func (a *agent) RecordDocumentValueChange(ctx context.Context, e activity.Entry) error {
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		open := a.selectOpenDocumentActivityEntry(e).
-			Where(`NOT EXISTS (
-				SELECT 1 FROM document_activity_entries n
-				WHERE n.fk_branch_id = e.fk_branch_id
-				AND n.type = e.type
-				AND (n.created_at, n.id) > (e.created_at, e.id)
-			)`).
-			Where(`NOT EXISTS (
-				SELECT 1 FROM document_activity_entries m
-				WHERE m.fk_document_id = e.fk_document_id
-				AND m.type = ?
-				AND m.data -> 'source' ->> 'id' = e.fk_branch_id
-				AND m.created_at > e.updated_at
-			)`, activity.TypeBranchMerged)
-
-		id, err := a.recordDocumentActivityEntry(ctx, tx, e, open, "to")
-		if err != nil {
-			return err
-		}
-
-		q, args := a.builder.Delete("document_activity_entries").
-			Where(sq.Eq{"id": id}).
-			Where("data ->> 'from' = data ->> 'to'").
-			MustSql()
-
-		_, err = tx.ExecContext(ctx, q, args...)
-
-		return err
-	})
-}
-
-// recordDocumentActivityEntry sets one data field of the open entry to the
-// value it has in e, or inserts e when no entry is open. It returns the id
-// of the entry that holds the change.
-func (a *agent) recordDocumentActivityEntry(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	e activity.Entry,
-	open sq.SelectBuilder,
-	field string,
-) (xid.ID, error) {
-	q, args := open.MustSql()
-
-	var id xid.ID
-
-	err := sqlx.GetContext(ctx, tx, &id, q, args...)
+// recordDocumentActivityEntry adds a change to its actor's newest entry of
+// that type, or inserts it when that entry does not take it. An entry that
+// is back at its first value is deleted. It returns the id of the entry that
+// holds the change. The caller has written the branch in this transaction,
+// so no other save can run at the same time.
+func (a *agent) recordDocumentActivityEntry(ctx context.Context, tx *sqlx.Tx, e activity.Entry) (xid.ID, error) {
+	newest, err := a.fetchNewestDocumentActivityEntry(ctx, tx, e)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return e.ID, a.insertDocumentActivityEntries(ctx, tx, e)
-		}
-
 		return xid.ID{}, err
 	}
 
-	data, err := json.Marshal(e.Data)
+	lastMerge, err := a.fetchLastMergeTime(ctx, tx, e)
 	if err != nil {
-		// NOCOV: the data structs hold only plain values.
 		return xid.ID{}, err
 	}
 
-	q, args = a.builder.Update("document_activity_entries").
-		Set("data", sq.Expr("jsonb_set(data, ARRAY[?], ?::jsonb -> ?)", field, string(data), field)).
-		Set("updated_at", e.CreatedAt).
-		Where(sq.Eq{"id": id}).
-		MustSql()
+	if newest == nil || !newest.Takes(e, lastMerge) {
+		return e.ID, a.insertDocumentActivityEntries(ctx, tx, e)
+	}
 
-	_, err = tx.ExecContext(ctx, q, args...)
+	newest.Extend(e)
 
-	return id, err
-}
+	if newest.Undone() {
+		return newest.ID, a.deleteDocumentActivityEntry(ctx, tx, newest.ID)
+	}
 
-// selectOpenDocumentActivityEntry prepares a sql select statement for the
-// id of the entry that takes e's change: the newest one of the same type,
-// actor and branch. A merge into the branch since it last grew closes it.
-func (a *agent) selectOpenDocumentActivityEntry(e activity.Entry) sq.SelectBuilder {
-	return a.builder.Select("e.id").
-		From("document_activity_entries e").
-		Where(sq.Eq{
-			"e.fk_organization_id": e.OrganizationID,
-			"e.fk_branch_id":       e.Branch.V.ID,
-			"e.type":               e.Type,
-			"e.actor_kind":         e.Actor.Kind,
-			"e.fk_actor_id":        e.Actor.UserID,
-			"e.actor_client_id":    e.Actor.ClientID,
-		}).
-		Where(sq.Gt{"e.created_at": e.CreatedAt.Add(-_activityEntryWindow)}).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM document_activity_entries m
-			WHERE m.fk_branch_id = e.fk_branch_id
-			AND m.type = ?
-			AND m.created_at > e.updated_at
-		)`, activity.TypeBranchMerged).
-		OrderBy("e.created_at DESC", "e.id DESC").
-		Limit(1)
+	return newest.ID, a.updateDocumentActivityEntry(ctx, tx, *newest)
 }
 
 // insertDocumentActivityEntries inserts the entries through the given
@@ -212,6 +98,82 @@ func (a *agent) insertDocumentActivityEntries(ctx context.Context, ex sqlx.Exece
 	return err
 }
 
+// updateDocumentActivityEntry stores the data of an entry that took a later
+// change.
+func (a *agent) updateDocumentActivityEntry(ctx context.Context, tx *sqlx.Tx, e activity.Entry) error {
+	data, err := json.Marshal(e.Data)
+	if err != nil {
+		// NOCOV: the data structs hold only plain values.
+		return err
+	}
+
+	q, args := a.builder.Update("document_activity_entries").
+		Set("data", data).
+		Set("updated_at", e.UpdatedAt).
+		Where(sq.Eq{"id": e.ID}).
+		MustSql()
+
+	_, err = tx.ExecContext(ctx, q, args...)
+
+	return err
+}
+
+// deleteDocumentActivityEntry deletes the entry.
+func (a *agent) deleteDocumentActivityEntry(ctx context.Context, tx *sqlx.Tx, id xid.ID) error {
+	q, args := a.builder.Delete("document_activity_entries").
+		Where(sq.Eq{"id": id}).
+		MustSql()
+
+	_, err := tx.ExecContext(ctx, q, args...)
+
+	return err
+}
+
+// fetchNewestDocumentActivityEntry retrieves the newest entry of e's type,
+// branch and actor, or nil.
+func (a *agent) fetchNewestDocumentActivityEntry(ctx context.Context, tx *sqlx.Tx, e activity.Entry) (*activity.Entry, error) {
+	b := a.selectDocumentActivityEntry(a.builder.Select(), e.OrganizationID).
+		Where(sq.Eq{
+			"fk_branch_id":    e.Branch.V.ID,
+			"type":            e.Type,
+			"actor_kind":      e.Actor.Kind,
+			"fk_actor_id":     e.Actor.UserID,
+			"actor_client_id": e.Actor.ClientID,
+		}).
+		OrderBy("created_at DESC", "id DESC").
+		Limit(1)
+
+	entries, err := a.fetchDocumentActivityEntries(ctx, tx, b)
+	if err != nil || len(entries) == 0 {
+		return nil, err
+	}
+
+	return &entries[0], nil
+}
+
+// fetchLastMergeTime retrieves when e's branch was last merged, into another
+// one or with another into it, or a zero time.
+func (a *agent) fetchLastMergeTime(ctx context.Context, tx *sqlx.Tx, e activity.Entry) (time.Time, error) {
+	q, args := a.builder.Select("MAX(created_at)").
+		From("document_activity_entries").
+		Where(sq.Eq{
+			"fk_organization_id": e.OrganizationID,
+			"fk_document_id":     e.DocumentID,
+			"type":               activity.TypeBranchMerged,
+		}).
+		Where(sq.Or{
+			sq.Eq{"fk_branch_id": e.Branch.V.ID},
+			sq.Eq{"data -> 'source' ->> 'id'": e.Branch.V.ID},
+		}).
+		MustSql()
+
+	var at null.Time
+
+	err := sqlx.GetContext(ctx, tx, &at, q, args...)
+
+	return at.Time, err
+}
+
 // FetchDocumentActivity retrieves a page of the document's log. The names
 // of the documents it points at are not checked against what the reader
 // can see.
@@ -230,7 +192,7 @@ func (a *agent) FetchDocumentActivity(
 	b = a.applyDocumentActivityCursor(b, qr)
 
 	// one entry past the page tells whether a next page exists.
-	entries, err := a.fetchDocumentActivityEntries(ctx, b.Limit(size+1))
+	entries, err := a.fetchDocumentActivityEntries(ctx, a.sql, b.Limit(size+1))
 	if err != nil {
 		return activity.Page{}, err
 	}
@@ -248,11 +210,7 @@ func (a *agent) FetchDocumentActivity(
 		return activity.Page{}, err
 	}
 
-	if err := a.loadDocumentActivityComments(ctx, page, organizationID); err != nil {
-		return activity.Page{}, err
-	}
-
-	if err := a.loadDocumentActivityNames(ctx, page.Refs(), documentID, organizationID); err != nil {
+	if err := a.loadDocumentActivityRefs(ctx, page.Refs(), documentID, organizationID); err != nil {
 		return activity.Page{}, err
 	}
 
@@ -261,7 +219,7 @@ func (a *agent) FetchDocumentActivity(
 
 // fetchDocumentActivityEntries retrieves the entries the statement selects.
 // The names of what they point at are not set.
-func (a *agent) fetchDocumentActivityEntries(ctx context.Context, b sq.SelectBuilder) ([]activity.Entry, error) {
+func (a *agent) fetchDocumentActivityEntries(ctx context.Context, qx sqlx.QueryerContext, b sq.SelectBuilder) ([]activity.Entry, error) {
 	var rows []struct {
 		activity.Entry
 
@@ -271,7 +229,7 @@ func (a *agent) fetchDocumentActivityEntries(ctx context.Context, b sq.SelectBui
 
 	q, args := b.MustSql()
 
-	if err := sqlx.SelectContext(ctx, a.sql, &rows, q, args...); err != nil {
+	if err := sqlx.SelectContext(ctx, qx, &rows, q, args...); err != nil {
 		return nil, err
 	}
 
@@ -383,15 +341,15 @@ func (a *agent) applyDocumentActivityFilter(b sq.SelectBuilder, documentID xid.I
 
 // actorFilter matches the query's users and actor kinds against the given
 // expressions.
-func actorFilter(kind, userID string, qr activity.Query) sq.Eq {
+func actorFilter(kindExpr, userIDExpr string, qr activity.Query) sq.Eq {
 	eq := sq.Eq{}
 
 	if len(qr.UserIDs) > 0 {
-		eq[userID] = qr.UserIDs
+		eq[userIDExpr] = qr.UserIDs
 	}
 
 	if len(qr.ActorKinds) > 0 {
-		eq[kind] = qr.ActorKinds
+		eq[kindExpr] = qr.ActorKinds
 	}
 
 	return eq

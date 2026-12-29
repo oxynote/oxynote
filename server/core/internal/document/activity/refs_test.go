@@ -5,6 +5,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,7 +14,7 @@ import (
 func Test_Refs_addData(t *testing.T) {
 	// count is the number of refs of each kind.
 	type count struct {
-		Documents, Branches, Tags, Teams int
+		Documents, Branches, Tags, Teams, Comments, Threads int
 	}
 
 	team := Grant{Subject: SubjectRef{Type: access.SubjectGroup}}
@@ -31,6 +32,10 @@ func Test_Refs_addData(t *testing.T) {
 		"Forked branch":                   {Data: &BranchForked{}, Result: count{Branches: 1}},
 		"Merged branch":                   {Data: &BranchMerged{}, Result: count{Branches: 1}},
 		"Tag":                             {Data: &TagChange{}, Result: count{Tags: 1}},
+		"New comment":                     {Data: &CommentCreated{}, Result: count{Comments: 1, Threads: 1}},
+		"Resolved comment":                {Data: &CommentChange{}, Result: count{Comments: 1}},
+		"Reply":                           {Data: &CommentReplied{}, Result: count{Comments: 1}},
+		"Detached comment":                {Data: &CommentDetached{}, Result: count{Comments: 1}},
 		"Access rules": {
 			Data: &AccessChange{
 				Added:   []Grant{team, {}},
@@ -53,6 +58,8 @@ func Test_Refs_addData(t *testing.T) {
 				Branches:  len(refs.Branches),
 				Tags:      len(refs.Tags),
 				Teams:     len(refs.Teams),
+				Comments:  len(refs.Comments),
+				Threads:   len(refs.Threads),
 			}
 
 			assert.Equal(t, c.Result, res)
@@ -114,4 +121,15 @@ func Test_Refs_HideDocuments(t *testing.T) {
 
 	assert.Equal(t, null.ValueFrom(DocumentRef{ID: id}), visible)
 	assert.Equal(t, null.Value[DocumentRef]{}, hidden)
+}
+
+func Test_newTagRef(t *testing.T) {
+	t.Parallel()
+
+	id := xid.New()
+	assert.Equal(
+		t,
+		TagRef{ID: id, Name: "Production", Color: "red"},
+		newTagRef(tag.Tag{ID: id, TagName: "Production", Color: "red"}),
+	)
 }

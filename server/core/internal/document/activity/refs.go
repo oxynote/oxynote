@@ -6,6 +6,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/rs/xid"
 )
 
@@ -54,6 +55,15 @@ type TagRef struct {
 	Color string `json:"color"`
 }
 
+// newTagRef returns the tag as it is now.
+func newTagRef(t tag.Tag) TagRef {
+	return TagRef{
+		ID:    t.ID,
+		Name:  t.TagName,
+		Color: t.Color,
+	}
+}
+
 // SubjectRef points at the user or the team a grant is for.
 type SubjectRef struct {
 	// Type specifies whether the subject is a user or a team.
@@ -67,8 +77,8 @@ type SubjectRef struct {
 	Name null.String `json:"name"`
 }
 
-// Refs lists what the entries of a page point at, so the current names are
-// read once per kind and set in place.
+// Refs lists what the entries of a page point at, so what they show is read
+// once per kind and set in place.
 type Refs struct {
 	// Documents specifies the documents. One that is gone is set to null.
 	Documents []*null.Value[DocumentRef]
@@ -81,6 +91,12 @@ type Refs struct {
 
 	// Teams specifies the teams.
 	Teams []*SubjectRef
+
+	// Comments specifies the comments.
+	Comments []*CommentRef
+
+	// Threads specifies the new comments, which show their whole thread.
+	Threads []*CommentCreated
 }
 
 // addData adds what the data points at.
@@ -94,6 +110,15 @@ func (r *Refs) addData(data any) {
 		r.Branches = append(r.Branches, &d.Source)
 	case *BranchMerged:
 		r.Branches = append(r.Branches, &d.Source)
+	case *CommentCreated:
+		r.Comments = append(r.Comments, &d.Comment)
+		r.Threads = append(r.Threads, d)
+	case *CommentChange:
+		r.Comments = append(r.Comments, &d.Comment)
+	case *CommentReplied:
+		r.Comments = append(r.Comments, &d.Comment)
+	case *CommentDetached:
+		r.Comments = append(r.Comments, &d.Comment)
 	case *TagChange:
 		r.Tags = append(r.Tags, &d.Tag)
 	case *AccessChange:

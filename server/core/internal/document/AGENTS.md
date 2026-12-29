@@ -41,9 +41,9 @@ reads it and its hooks, in the transaction that wrote the change.
 ## Activity
 
 The db method that makes a change also writes its `activity` entry. Only
-content saves and detached comments use a separate `Record*` call, in the
-same transaction. Reorders, document deletes, comment edits and deletes,
-new or copied rules and cleanup write none.
+detached comments use a separate `Record*` call, in the same transaction.
+Reorders, document deletes, comment edits and deletes, new or copied rules
+and cleanup write none.
 
 An entry saves the values a change had and other things by id, named on
 read. Tags and teams keep a name for deletes. Entries and comments
