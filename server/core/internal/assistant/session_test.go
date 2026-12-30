@@ -645,7 +645,6 @@ func Test_session_handleMessage(t *testing.T) {
 			Writes:  3,
 			Streams: 3,
 			Expect: func(t *testing.T, _ *recorder, cm *mock.ChatModel, st *stores) {
-
 				calls := cm.StreamCalls()
 				require.Len(t, calls, 3)
 
