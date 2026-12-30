@@ -12,10 +12,6 @@ export default defineNuxtPlugin({
 		init()
 
 		const wsControl = useWebSocketState({
-			wsFailFn: () => {
-				// TODO
-				console.log("websocket connection failed")
-			},
 			authenticated: sessionActive,
 		})
 

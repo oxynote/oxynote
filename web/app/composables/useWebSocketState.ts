@@ -1,9 +1,8 @@
-const MAX_WS_RETRIES = 30
+const QUICK_RETRIES = 30
+const QUICK_RETRY_DELAY_MS = 2_500
+const SLOW_RETRY_DELAY_MS = 30_000
 
-export default function (opts: {
-	wsFailFn: () => void
-	authenticated: MaybeRefOrGetter<boolean>
-}) {
+export default function (opts: { authenticated: MaybeRefOrGetter<boolean> }) {
 	if (!import.meta.client) {
 		// NOCOV: server-only guard; tests run the client bundle.
 		return undefined
@@ -12,32 +11,16 @@ export default function (opts: {
 	const store = useWebSocketStateStore()
 	const config = useRuntimeConfig()
 
-	let wsConnRetry = 0
 	const wsControl = useWebSocket(`${config.public.coreAPIBaseWsURL}/api/ws`, {
 		immediate: false,
 		autoClose: false,
 		autoReconnect: {
-			retries: (): boolean => {
-				if (wsConnRetry >= MAX_WS_RETRIES || !toValue(opts.authenticated)) {
-					return false
-				}
-
-				wsConnRetry++
-
-				return true
-			},
-			delay: 2500,
-			onFailed: () => {
-				if (!toValue(opts.authenticated)) {
-					return
-				}
-
-				opts.wsFailFn()
-			},
+			retries: () => toValue(opts.authenticated),
+			// a long outage is retried less often, but never given up on
+			delay: (attempt) =>
+				attempt <= QUICK_RETRIES ? QUICK_RETRY_DELAY_MS : SLOW_RETRY_DELAY_MS,
 		},
 		onConnected: (ws: WebSocket) => {
-			wsConnRetry = 0
-
 			if (store.state) {
 				store.state.ws = ws
 				store.state.resubscribeAll()

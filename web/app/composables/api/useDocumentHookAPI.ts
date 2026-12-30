@@ -2,6 +2,7 @@ import { nanoid } from "nanoid"
 import isDeepEqual from "fast-deep-equal"
 
 export const DOCUMENT_HOOK_QUERY_KEYS = {
+	document: (docId: string) => ["documents", "hooks", docId] as const,
 	list: (docId: string, branchId: string) =>
 		["documents", "hooks", docId, branchId] as const,
 }

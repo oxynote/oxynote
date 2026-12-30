@@ -4,7 +4,6 @@ import { nextTick, ref, toValue } from "vue"
 import plugin from "./websocket.client"
 
 interface WsControlArgs {
-	wsFailFn: () => void
 	authenticated: unknown
 }
 
@@ -144,18 +143,15 @@ describe("websocket.client", { concurrent: false }, () => {
 		expect(wsControl.closeConn).toHaveBeenCalledTimes(1)
 	})
 
-	it("reports websocket failures to the console", async ({ expect }) => {
-		arrange(null)
-		const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined)
+	it("tells the socket whether someone is signed in", async ({ expect }) => {
+		const { session } = arrange(null)
 		await plugin(useNuxtApp())
-
 		const opts = useWebSocketStateMock.mock.calls[0]?.[0]
+
 		expect(toValue(opts?.authenticated)).toBe(false)
 
-		opts?.wsFailFn()
+		session.value = { data: { data: { session: ACTIVE_SESSION } } }
 
-		expect(logSpy).toHaveBeenCalledExactlyOnceWith(
-			"websocket connection failed",
-		)
+		expect(toValue(opts?.authenticated)).toBe(true)
 	})
 })

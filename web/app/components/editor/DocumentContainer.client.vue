@@ -181,8 +181,15 @@ watchImmediate(
 
 		unsubWsHooksChange = wsState.state?.subscribe(
 			makeWsHooksChangeTopic(newId),
-			(rawPayload) => {
-				const payload = rawPayload as WSHooksChangePayload
+			(message) => {
+				if (message.type === "missed") {
+					void queryCache.invalidateQueries({
+						key: DOCUMENT_HOOK_QUERY_KEYS.document(newId),
+					})
+					return
+				}
+
+				const payload = message.payload as WSHooksChangePayload
 
 				void queryCache.invalidateQueries({
 					key: DOCUMENT_HOOK_QUERY_KEYS.list(newId, payload.branchId),

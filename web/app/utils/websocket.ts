@@ -27,14 +27,23 @@ export function extractFromTopic(
 	return [descriptor, operation, strs.slice(1), cleanTopic]
 }
 
+// what a subscriber is told: an event, or that the connection was lost for
+// a while, so events may have been missed
+export type TopicMessage =
+	{ type: "event"; payload: object } | { type: "missed" }
+
+type TopicHandler = (message: TopicMessage) => void
+
 interface TopicState {
 	confirmed: boolean
+	missedEvents: boolean
 	subIndex: number
-	subs: Map<number, (payload: object) => void>
+	subs: Map<number, TopicHandler>
 }
 
 export default class WsState {
 	private wsVal: WebSocket | null = null
+	private connectionLost = false
 	private readonly topics = new Map<string, TopicState>()
 	private readonly pendingSubs = new Map<number, string>() // msgIndex:topic
 	private msgIndex = 0
@@ -47,10 +56,12 @@ export default class WsState {
 
 	set ws(ws: WebSocket | null) {
 		this.wsVal = ws
+		this.connectionLost = !ws
 
 		if (!ws) {
 			this.topics.forEach((state: TopicState) => {
 				state.confirmed = false
+				state.missedEvents = true
 			})
 		}
 	}
@@ -76,6 +87,13 @@ export default class WsState {
 
 			state.confirmed = true
 
+			// only now are new events sure to arrive, so a refetch started
+			// here misses nothing
+			if (state.missedEvents) {
+				state.missedEvents = false
+				this.notify(state, { type: "missed" })
+			}
+
 			return
 		}
 
@@ -90,20 +108,19 @@ export default class WsState {
 			return
 		}
 
-		state.subs.forEach((fn: (payload: object) => void) => {
-			fn(ev.payload)
-		})
+		this.notify(state, { type: "event", payload: ev.payload })
 	}
 
 	// subscribe subscribes to the provided topic and returns an
 	// unsubscription function.
-	subscribe(topic: string, fn: (payload: object) => void): () => void {
+	subscribe(topic: string, fn: TopicHandler): () => void {
 		let state = this.topics.get(topic)
 		if (!state) {
 			state = {
 				confirmed: false,
+				missedEvents: this.connectionLost,
 				subIndex: 0,
-				subs: new Map<number, (payload: object) => void>(),
+				subs: new Map<number, TopicHandler>(),
 			}
 		} else {
 			state.subIndex++
@@ -139,6 +156,12 @@ export default class WsState {
 			state.confirmed = false
 		})
 		this.subscribeUnconfirmed()
+	}
+
+	private notify(state: TopicState, message: TopicMessage) {
+		state.subs.forEach((fn: TopicHandler) => {
+			fn(message)
+		})
 	}
 
 	private subscribeUnconfirmed() {

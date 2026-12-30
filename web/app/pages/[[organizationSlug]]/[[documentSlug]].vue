@@ -441,8 +441,13 @@ if (import.meta.client) {
 
 			unsubWsDocMetadataChange = wsState.state?.subscribe(
 				makeWsDocumentMetadataChangeTopic(newId),
-				(rawPayload) => {
-					const payload = rawPayload as WSDocumentMetadataPayload
+				(message) => {
+					if (message.type === "missed") {
+						void fetchBranches.refetch()
+						return
+					}
+
+					const payload = message.payload as WSDocumentMetadataPayload
 
 					updateDocumentTreeBranchProtected(payload.branchId, payload.protected)
 
