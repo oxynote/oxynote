@@ -67,7 +67,5 @@ func (o *Offload) Read(ctx context.Context, path string) (string, error) {
 // offloadKey builds the key holding one offloaded result. The model
 // chooses the path, so the session key keeps it to its own conversation.
 func (o *Offload) offloadKey(path string) string {
-	path = strings.ReplaceAll(path, `\`, "/")
-
 	return _offloadKeyPrefix + o.sessionKey + ":" + strings.TrimPrefix(path, "/")
 }

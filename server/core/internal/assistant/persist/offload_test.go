@@ -41,10 +41,6 @@ func Test_Offload_offloadKey(t *testing.T) {
 			Inp:    "/trunc/abc",
 			Result: "assistant:offload:assistant:session:org:user:trunc/abc",
 		},
-		"Windows separators normalized": {
-			Inp:    `\tmp\trunc\1`,
-			Result: "assistant:offload:assistant:session:org:user:tmp/trunc/1",
-		},
 		"Empty path": {
 			Inp:    "",
 			Result: "assistant:offload:assistant:session:org:user:",

@@ -773,7 +773,7 @@
     "name": "query_data_source"
   },
   "read_tool_output": {
-    "desc": "Return a page of an offloaded tool output. If has_more is true, pass offset=next_offset.",
+    "desc": "Return a page of an offloaded tool output.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -781,12 +781,10 @@
           "description": "The path shown in the truncation notice.",
           "type": "string"
         },
-        "limit": {
-          "description": "Max runes (default/cap 40000).",
-          "type": "integer"
-        },
         "offset": {
-          "description": "Rune offset (default 0).",
+          "default": 0,
+          "description": "Rune offset to start reading from.",
+          "minimum": 0,
           "type": "integer"
         }
       },

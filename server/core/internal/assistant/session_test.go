@@ -2,6 +2,8 @@ package assistant
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -500,6 +502,9 @@ func Test_session_Process(t *testing.T) {
 func Test_session_handleMessage(t *testing.T) {
 	t.Parallel()
 
+	truncPath := filepath.Join(string(filepath.Separator), "tmp", "trunc", "1")
+	storePath := strings.TrimPrefix(truncPath, string(filepath.Separator))
+
 	cc := map[string]struct {
 		Responses []*schema.Message
 		Content   string
@@ -622,11 +627,11 @@ func Test_session_handleMessage(t *testing.T) {
 		"Oversized result is read back from where it was stored": {
 			Responses: []*schema.Message{
 				toolCall("1", string(tools.NameListTags), `{}`),
-				toolCall("2", string(tools.NameReadToolOutput), `{"file_path":"/tmp/trunc/1"}`),
+				toolCall("2", string(tools.NameReadToolOutput), fmt.Sprintf(`{"file_path":%q}`, truncPath)),
 				schema.AssistantMessage("here they are", nil),
 			},
 			Content: "list every tag",
-			Tags:    tag.Summaries{{TagName: strings.Repeat("a", 60_000)}},
+			Tags:    tag.Summaries{{TagName: strings.Repeat(`"`, 60_000)}},
 			Settles: true,
 			Stores: storeCalls{
 				HistoryGet:    2,
@@ -639,15 +644,25 @@ func Test_session_handleMessage(t *testing.T) {
 			},
 			Writes:  3,
 			Streams: 3,
-			Expect: func(t *testing.T, _ *recorder, _ *mock.ChatModel, st *stores) {
+			Expect: func(t *testing.T, _ *recorder, cm *mock.ChatModel, st *stores) {
+
+				calls := cm.StreamCalls()
+				require.Len(t, calls, 3)
+
+				var input strings.Builder
+				for _, msg := range calls[2].Input {
+					input.WriteString(msg.Content)
+				}
 				// the agent stores the result and the tool set reads it,
 				// so both must build the same key.
 				setCalls := st.blobs.SetCalls()
 				getCalls := st.blobs.GetCalls()
 
-				require.NotEmpty(t, setCalls)
+				require.NotEmpty(t, setCalls, 1)
 				require.NotEmpty(t, getCalls)
 				assert.Equal(t, setCalls[0].Key, getCalls[0].Key)
+				assert.Contains(t, setCalls[0].Key, storePath)
+				assert.Contains(t, input.String(), strings.Repeat(`\"`, 100))
 			},
 		},
 		"Empty content is refused": {

@@ -32,7 +32,6 @@ func Test_readToolOutput_Info(t *testing.T) {
 	assert.Equal(t, NameReadToolOutput, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Contains(t, info.Properties, "file_path")
-	assert.Contains(t, info.Properties, "limit")
 	assert.Contains(t, info.Properties, "offset")
 	assert.Equal(t, []string{"file_path"}, info.Required)
 }
@@ -89,28 +88,22 @@ func Test_readToolOutput_Exec(t *testing.T) {
 					return "payload", nil
 				},
 			},
-			Result: readToolOutputResult{
-				Content:    "payload",
-				Offset:     0,
-				NextOffset: 7,
-				Total:      7,
-				HasMore:    false,
-			},
+			Result: "payload",
 		},
-		"Oversized limit is clamped to max page size": {
-			Tool: readToolOutput{FilePath: "trunc/1", Offset: 0, Limit: 100_000},
+		"Oversized output is capped to max page size with note": {
+			Tool: readToolOutput{FilePath: "trunc/1", Offset: 0},
 			Input: &InputMock{
 				ReadToolOutputFunc: func(string) (string, error) {
 					return oversized, nil
 				},
 			},
-			Result: readToolOutputResult{
-				Content:    oversized[:_maxReadToolOutputRunes],
-				Offset:     0,
-				NextOffset: _maxReadToolOutputRunes,
-				Total:      60_000,
-				HasMore:    true,
-			},
+			Result: fmt.Sprintf(
+				"%s\n\n[Truncated: showing from offset %d of %d runes; pass offset=%d to read more]",
+				oversized[:_maxReadToolOutputRunes],
+				0,
+				60_000,
+				_maxReadToolOutputRunes,
+			),
 		},
 		"Second page reads the remaining output": {
 			Tool: readToolOutput{FilePath: "trunc/1", Offset: _maxReadToolOutputRunes},
@@ -119,13 +112,16 @@ func Test_readToolOutput_Exec(t *testing.T) {
 					return oversized, nil
 				},
 			},
-			Result: readToolOutputResult{
-				Content:    oversized[_maxReadToolOutputRunes:],
-				Offset:     _maxReadToolOutputRunes,
-				NextOffset: 60_000,
-				Total:      60_000,
-				HasMore:    false,
+			Result: oversized[_maxReadToolOutputRunes:],
+		},
+		"Negative offset is clamped to zero": {
+			Tool: readToolOutput{FilePath: "trunc/1", Offset: -5},
+			Input: &InputMock{
+				ReadToolOutputFunc: func(string) (string, error) {
+					return "payload", nil
+				},
 			},
+			Result: "payload",
 		},
 	}
 
@@ -145,78 +141,6 @@ func Test_readToolOutput_Exec(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Result, res)
-		})
-	}
-}
-
-func Test_sliceToolOutput(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Input      string
-		Offset     int
-		Limit      int
-		Chunk      string
-		Total      int
-		NextOffset int
-		HasMore    bool
-	}{
-		"Full string fits within limit": {
-			Input:      "hello\nworld",
-			Offset:     0,
-			Limit:      20,
-			Chunk:      "hello\nworld",
-			Total:      11,
-			NextOffset: 11,
-			HasMore:    false,
-		},
-		"Prefers ending on a newline boundary": {
-			Input:      "aaa\nbbb\nccc",
-			Offset:     0,
-			Limit:      6,
-			Chunk:      "aaa\n",
-			Total:      11,
-			NextOffset: 4,
-			HasMore:    true,
-		},
-		"Falls back to hard rune cut when line exceeds limit": {
-			Input:      "abcdefghij",
-			Offset:     0,
-			Limit:      4,
-			Chunk:      "abcd",
-			Total:      10,
-			NextOffset: 4,
-			HasMore:    true,
-		},
-		"Slices multi-byte UTF-8 runes without splitting": {
-			Input:      "aé🚀bé",
-			Offset:     1,
-			Limit:      2,
-			Chunk:      "é🚀",
-			Total:      5,
-			NextOffset: 3,
-			HasMore:    true,
-		},
-		"Offset past end returns empty chunk": {
-			Input:      "hello",
-			Offset:     10,
-			Limit:      5,
-			Chunk:      "",
-			Total:      5,
-			NextOffset: 5,
-			HasMore:    false,
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			chunk, total, nextOffset, hasMore := sliceToolOutput(c.Input, c.Offset, c.Limit)
-			assert.Equal(t, c.Chunk, chunk)
-			assert.Equal(t, c.Total, total)
-			assert.Equal(t, c.NextOffset, nextOffset)
-			assert.Equal(t, c.HasMore, hasMore)
 		})
 	}
 }
@@ -258,12 +182,12 @@ func Test_einoTool_Run(t *testing.T) {
 			FetchDocumentTreeCalls: 1,
 			Result:                 `{"documents":[]}`,
 		},
-		// read_tool_output wraps the stored string in a paginated JSON
-		// envelope so every response stays bounded.
+		// read_tool_output returns plain text directly so stored JSON is
+		// not escaped a second time.
 		"Paginated stored result is returned": {
 			Tool:   register[readToolOutput](),
 			Args:   `{"file_path":"trunc/1"}`,
-			Result: `{"content":"{\"stored\":true}","offset":0,"next_offset":15,"total":15,"has_more":false}`,
+			Result: `{"stored":true}`,
 		},
 	}
 
