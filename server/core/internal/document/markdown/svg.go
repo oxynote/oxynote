@@ -57,7 +57,7 @@ func (svgParser) Trigger() []byte {
 	return []byte{'<'}
 }
 
-// Open starts an SVG when its opening tag closes later.
+// Open starts an SVG whose closing tag is on a later line.
 func (svgParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
 	if tooDeep(parent) {
 		return nil, parser.NoChildren
@@ -79,7 +79,7 @@ func (svgParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (a
 	start := sourceOffset(seg, pos)
 
 	end, ok := svgEndsFor(pc, src)[start]
-	if !ok {
+	if !ok || end <= seg.Stop {
 		return nil, parser.NoChildren
 	}
 
@@ -103,15 +103,12 @@ func (svgParser) Continue(node ast.Node, reader text.Reader, _ parser.Context) p
 		return parser.Close
 	}
 
-	if n.end <= seg.Stop {
-		n.Lines().Append(seg)
-		reader.AdvanceToEOL()
-
-		return parser.Close
-	}
-
 	n.Lines().Append(seg)
 	reader.AdvanceToEOL()
+
+	if n.end <= seg.Stop {
+		return parser.Close
+	}
 
 	return parser.Continue | parser.NoChildren
 }

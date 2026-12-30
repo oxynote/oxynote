@@ -42,12 +42,6 @@ func Test_svgParser_Open(t *testing.T) {
 			Advance: len("<svg>"),
 			Text:    "<svg>\n",
 		},
-		"SVG on one line": {
-			Src:     "<svg></svg>",
-			End:     len("<svg></svg>"),
-			Advance: len("<svg></svg>"),
-			Text:    "<svg></svg>",
-		},
 		"SVG with a self-closing nested SVG": {
 			Src:     "<svg>\n<svg/>\n</svg>",
 			End:     len("<svg>\n<svg/>\n</svg>"),
@@ -60,6 +54,8 @@ func Test_svgParser_Open(t *testing.T) {
 			Advance: len("<svg"),
 			Text:    "<svg\n",
 		},
+		"SVG on one line":       {Src: "<svg></svg>"},
+		"SVG icon tag":          {Src: "<svgicon>\n</svgicon>"},
 		"Indented line":         {Src: "    <svg>\n</svg>"},
 		"Tab-indented line":     {Src: "\t<svg>\n</svg>"},
 		"SVG nested too deep":   {Deep: true, Src: "<svg>\n</svg>"},
@@ -207,6 +203,10 @@ func Test_svgEndsFor(t *testing.T) {
 				0:              len("<svg>\n<svg>\n</svg>\n</svg>"),
 				len("<svg>\n"): len("<svg>\n<svg>\n</svg>"),
 			},
+		},
+		"SVG icon tag": {
+			Src:    "<svgicon>\n</svgicon>",
+			Result: map[int]int{},
 		},
 		"Self-closing nested SVG": {
 			Src:    "<svg>\n<svg/>\n</svg>",

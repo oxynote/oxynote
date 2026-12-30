@@ -589,10 +589,29 @@ func Test_convert(t *testing.T) {
 			Src: "<svg><rect/></svg> **after**\n\nNext",
 			MDX: true,
 			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg><rect/></svg> **after**"}]},
+				{"type":"paragraph","content":[
+					{"type":"text","text":"<rect/> "},
+					{"type":"text","text":"after","marks":[{"type":"bold"}]}
+				]},
 				{"type":"paragraph","content":[{"type":"text","text":"Next"}]}
 			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+			Losses: []loss{{Kind: LossInlineHTML, Line: 1}},
+		},
+		"SVG in a list item in MDX": {
+			Src: "- <svg><path/></svg> Fast **bold** item",
+			MDX: true,
+			Content: `[
+				{"type":"bulletList","content":[
+					{"type":"listItem","content":[
+						{"type":"paragraph","content":[
+							{"type":"text","text":"<path/> Fast "},
+							{"type":"text","text":"bold","marks":[{"type":"bold"}]},
+							{"type":"text","text":" item"}
+						]}
+					]}
+				]}
+			]`,
+			Losses: []loss{{Kind: LossInlineHTML, Line: 1}},
 		},
 		"Inline HTML": {
 			Src:     "a <kbd>K</kbd> b <!-- c --> Promise<T>",
