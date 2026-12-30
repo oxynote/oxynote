@@ -10,9 +10,9 @@ const LUCENE_SPECIAL = /[\s+\-&|!(){}[\]^"~*?:\\/<>=]/g
 // line for the view.
 const LOGFMT_PAIR = /\s*([^\s="]+)=("(?:[^"\\]|\\.)*"|[^\s"]*)(?=\s|$)/y
 
-// openSearchDialect writes Lucene for OpenSearch's query_string query.
-// OpenSearch indexes every field of a log and never reads the line, so a
-// key read from the line cannot be filtered on.
+// openSearchDialect writes Lucene for the query_string query of OpenSearch
+// and Elasticsearch. Both index every field of a log and never read the
+// line, so a key read from the line cannot be filtered on.
 export const openSearchDialect: LogDialect = {
 	withViewFilters,
 	searchTerms: searchWords,

@@ -11,6 +11,7 @@ const dataSourceTypes = [
 	DataSourceType.Loki,
 	DataSourceType.VictoriaLogs,
 	DataSourceType.OpenSearch,
+	DataSourceType.Elasticsearch,
 ]
 
 const config = defineModel<LogConfig>({ required: true })

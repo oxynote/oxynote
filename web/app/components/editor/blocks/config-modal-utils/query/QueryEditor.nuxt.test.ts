@@ -121,7 +121,7 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 		},
 	)
 
-	it.for(["opensearch", "loki"])(
+	it.for(["opensearch", "elasticsearch", "loki"])(
 		"offers no query language for a %s data source",
 		async (type, { expect }) => {
 			mockEndpoint("GET", "/api/data-sources", () => [

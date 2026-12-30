@@ -65,10 +65,11 @@ const EXISTING_OPENSEARCH: DataSource = {
 	...EXISTING,
 	name: "Prod logs",
 	type: DataSourceType.OpenSearch,
-	url: "https://opensearch.test",
+	url: "https://logs.test",
 	settings: { index: "logs-*", timeField: "ts" },
 }
 
+const LUCENE_TYPES = [DataSourceType.OpenSearch, DataSourceType.Elasticsearch]
 const UPSERT = "settings.action-modals.data-source-upsert"
 
 const CA_CERTIFICATE =
@@ -282,6 +283,20 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			expect(calls[0]?.body).toMatchObject({
 				credentials: { username: "", password: "" },
 			})
+		})
+
+		it("sends no settings for another type", async ({ expect }) => {
+			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
+				id: EXISTING.id,
+			}))
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Loki,
+			})
+			await fields(wrapper).name.setValue("Prod logs")
+			await fields(wrapper).url.setValue("https://loki.test")
+			await submit(wrapper)
+
+			expect(calls[0]?.body).not.toHaveProperty("settings")
 		})
 
 		it("offers no CA certificate reset", async ({ expect }) => {
@@ -746,6 +761,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			DataSourceType.Loki,
 			DataSourceType.VictoriaLogs,
 			DataSourceType.OpenSearch,
+			DataSourceType.Elasticsearch,
 		])(
 			"offers a %s data source a token, starting on username and password",
 			async (type, { expect }) => {
@@ -1063,7 +1079,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 	describe("labels", { concurrent: false }, () => {
 		it.for(
 			Object.values(DataSourceType).filter(
-				(type) => type !== DataSourceType.OpenSearch,
+				(type) => !isDataSourceLuceneBased(type),
 			),
 		)("labels the %s fields plainly", async (type, { expect }) => {
 			const wrapper = await mountAction({ creationType: type })
@@ -1093,15 +1109,13 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("opensearch", { concurrent: false }, () => {
+	describe.for(LUCENE_TYPES)("%s", { concurrent: false }, (type) => {
 		beforeEach(clearTeleportedOverlays)
 
 		it("labels the index after the url and its fields under advanced", async ({
 			expect,
 		}) => {
-			const wrapper = await mountAction({
-				creationType: DataSourceType.OpenSearch,
-			})
+			const wrapper = await mountAction({ creationType: type })
 			const advanced = wrapper.get("[data-slot='collapsible-content']")
 
 			expect(
@@ -1110,14 +1124,14 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 					.filter((l) => !advanced.element.contains(l.element))
 					.map((l) => l.text()),
 			).toEqual([
-				t(`${UPSERT}.name-field.opensearch.label`),
-				t(`${UPSERT}.url-field.opensearch.label`),
+				t(`${UPSERT}.name-field.${type}.label`),
+				t(`${UPSERT}.url-field.${type}.label`),
 				t(`${UPSERT}.opensearch-index-field.label`),
 				expect.stringContaining(
-					t(`${UPSERT}.creds-username-field.opensearch.label`),
+					t(`${UPSERT}.creds-username-field.${type}.label`),
 				),
 				expect.stringContaining(
-					t(`${UPSERT}.creds-password-field.opensearch.label`),
+					t(`${UPSERT}.creds-password-field.${type}.label`),
 				),
 			])
 			expect(advanced.findAll("label").map((l) => l.text())).toEqual([
@@ -1134,20 +1148,18 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
 				id: EXISTING.id,
 			}))
-			const wrapper = await mountAction({
-				creationType: DataSourceType.OpenSearch,
-			})
+			const wrapper = await mountAction({ creationType: type })
 			await openSearchFields(wrapper).name.setValue("Prod logs")
-			await openSearchFields(wrapper).url.setValue("https://opensearch.test")
+			await openSearchFields(wrapper).url.setValue("https://logs.test")
 			await openSearchFields(wrapper).index.setValue("logs-*")
 			await openSearchFields(wrapper).levelField.setValue("log.level")
 			await openSearchFields(wrapper).username.setValue("reader")
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
-				type: DataSourceType.OpenSearch,
+				type: type,
 				name: "Prod logs",
-				url: "https://opensearch.test",
+				url: "https://logs.test",
 				settings: {
 					index: "logs-*",
 					timeField: "",
@@ -1162,11 +1174,9 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
 				id: EXISTING.id,
 			}))
-			const wrapper = await mountAction({
-				creationType: DataSourceType.OpenSearch,
-			})
+			const wrapper = await mountAction({ creationType: type })
 			await openSearchFields(wrapper).name.setValue("Prod logs")
-			await openSearchFields(wrapper).url.setValue("https://opensearch.test")
+			await openSearchFields(wrapper).url.setValue("https://logs.test")
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(0)
@@ -1175,22 +1185,10 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 		})
 
-		it("sends no settings for another type", async ({ expect }) => {
-			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
-				id: EXISTING.id,
-			}))
-			const wrapper = await mountAction({
-				creationType: DataSourceType.Loki,
-			})
-			await fields(wrapper).name.setValue("Prod logs")
-			await fields(wrapper).url.setValue("https://loki.test")
-			await submit(wrapper)
-
-			expect(calls[0]?.body).not.toHaveProperty("settings")
-		})
-
 		it("starts from the stored settings", async ({ expect }) => {
-			const wrapper = await mountAction({ updateTarget: EXISTING_OPENSEARCH })
+			const wrapper = await mountAction({
+				updateTarget: { ...EXISTING_OPENSEARCH, type: type },
+			})
 
 			expect(openSearchFields(wrapper).index.element.value).toBe("logs-*")
 			expect(openSearchFields(wrapper).timeField.element.value).toBe("ts")
@@ -1203,7 +1201,9 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				`/api/data-sources/${EXISTING.id}`,
 				() => ({ id: EXISTING.id }),
 			)
-			const wrapper = await mountAction({ updateTarget: EXISTING_OPENSEARCH })
+			const wrapper = await mountAction({
+				updateTarget: { ...EXISTING_OPENSEARCH, type: type },
+			})
 			await openSearchFields(wrapper).messageField.setValue("body")
 			await submit(wrapper)
 
@@ -1223,7 +1223,9 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				`/api/data-sources/${EXISTING.id}`,
 				() => ({ id: EXISTING.id }),
 			)
-			const wrapper = await mountAction({ updateTarget: EXISTING_OPENSEARCH })
+			const wrapper = await mountAction({
+				updateTarget: { ...EXISTING_OPENSEARCH, type: type },
+			})
 			await openSearchFields(wrapper).name.setValue("Staging logs")
 			await submit(wrapper)
 
@@ -1231,9 +1233,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 		})
 
 		it("describes the token as an API key", async ({ expect }) => {
-			const wrapper = await mountAction({
-				creationType: DataSourceType.OpenSearch,
-			})
+			const wrapper = await mountAction({ creationType: type })
 			await openKindMenu(wrapper)
 
 			expect(at(kindMenuItems(), 1).textContent).toContain(
@@ -1242,16 +1242,21 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 		})
 
 		it("explains that the token is sent as an API key", async ({ expect }) => {
-			const wrapper = await mountAction({
-				creationType: DataSourceType.OpenSearch,
-			})
+			const wrapper = await mountAction({ creationType: type })
 			await pickKind(wrapper, "token")
 			// the index comes first, then the token
 			await openPopover(at(helpButtons(wrapper), 1))
 
 			expect(document.body.textContent).toContain(
-				t(`${UPSERT}.creds-token-field.api-key-help`),
+				t(`${UPSERT}.creds-token-field.api-key-help.${type}`),
 			)
+			// the elasticsearch help holds the whole opensearch one, so only
+			// this direction can be checked
+			expect(
+				document.body.textContent.includes(
+					t(`${UPSERT}.creds-token-field.api-key-help.elasticsearch`),
+				),
+			).toBe(type === DataSourceType.Elasticsearch)
 		})
 	})
 
@@ -1578,6 +1583,43 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				t(`${UPSERT}.creds-ca-field.supabase-help.placeholders.file`),
 			)
 		})
+
+		// the first help button is the index's
+		it.for([
+			{ type: DataSourceType.OpenSearch, field: "time", button: 1 },
+			{ type: DataSourceType.OpenSearch, field: "message", button: 2 },
+			{ type: DataSourceType.OpenSearch, field: "level", button: 3 },
+			{ type: DataSourceType.Elasticsearch, field: "time", button: 1 },
+			{ type: DataSourceType.Elasticsearch, field: "message", button: 2 },
+			{ type: DataSourceType.Elasticsearch, field: "level", button: 3 },
+		])(
+			"explains the $field field of an $type data source",
+			async ({ type, field, button }, { expect }) => {
+				const wrapper = await mountAction({ creationType: type })
+				await openPopover(at(helpButtons(wrapper), button))
+
+				expect(document.body.textContent).toContain(
+					t(`${UPSERT}.opensearch-${field}-field.help.${type}`),
+				)
+			},
+		)
+
+		it.for([
+			{ field: "message", button: 2 },
+			{ field: "level", button: 3 },
+		])(
+			"keeps the elasticsearch hint out of the $field help of opensearch",
+			async ({ field, button }, { expect }) => {
+				const wrapper = await mountAction({
+					creationType: DataSourceType.OpenSearch,
+				})
+				await openPopover(at(helpButtons(wrapper), button))
+
+				expect(document.body.textContent).not.toContain(
+					t(`${UPSERT}.opensearch-${field}-field.help.elasticsearch`),
+				)
+			},
+		)
 	})
 })
 

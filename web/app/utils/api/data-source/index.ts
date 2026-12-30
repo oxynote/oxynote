@@ -4,6 +4,7 @@ export enum DataSourceType {
 	Loki = "loki",
 	VictoriaLogs = "victorialogs",
 	OpenSearch = "opensearch",
+	Elasticsearch = "elasticsearch",
 
 	// SQL
 	PostgreSQL = "postgresql",
@@ -20,6 +21,18 @@ export function isDataSourceSQLBased(
 		case DataSourceType.Supabase:
 		case DataSourceType.MySQL:
 		case DataSourceType.MariaDB:
+			return true
+		default:
+			return false
+	}
+}
+
+export function isDataSourceLuceneBased(
+	type: DataSourceType | null | undefined,
+): boolean {
+	switch (type) {
+		case DataSourceType.OpenSearch:
+		case DataSourceType.Elasticsearch:
 			return true
 		default:
 			return false

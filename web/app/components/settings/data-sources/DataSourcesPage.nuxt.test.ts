@@ -41,6 +41,7 @@ const TYPES: { type: DataSourceType; feed: Feed }[] = [
 	{ type: DataSourceType.Loki, feed: "logs" },
 	{ type: DataSourceType.VictoriaLogs, feed: "logs" },
 	{ type: DataSourceType.OpenSearch, feed: "logs" },
+	{ type: DataSourceType.Elasticsearch, feed: "logs" },
 	{ type: DataSourceType.PostgreSQL, feed: "metrics" },
 	{ type: DataSourceType.Supabase, feed: "metrics" },
 	{ type: DataSourceType.MySQL, feed: "metrics" },

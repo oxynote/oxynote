@@ -47,22 +47,24 @@ func Test_demoStores(t *testing.T) {
 		},
 		"Every store": {
 			Env: map[string]string{
-				"DATAGEN_VICTORIALOGS_URL": "http://victorialogs",
-				"DATAGEN_OPENSEARCH_URL":   "http://opensearch",
-				"DATAGEN_TEMPO_URL":        "http://tempo",
-				"DATAGEN_TEMPO_OTLP_URL":   "http://otlp",
+				"DATAGEN_VICTORIALOGS_URL":  "http://victorialogs",
+				"DATAGEN_OPENSEARCH_URL":    "http://opensearch",
+				"DATAGEN_ELASTICSEARCH_URL": "http://elasticsearch",
+				"DATAGEN_TEMPO_URL":         "http://tempo",
+				"DATAGEN_TEMPO_OTLP_URL":    "http://otlp",
 			},
 			Result: map[string]demologs.Store{
-				"victorialogs": vlogsdemo.NewStore(client, "http://victorialogs"),
-				"opensearch":   osdemo.NewStore(client, "http://opensearch"),
-				"tempo":        tempodemo.NewStore(client, "http://tempo", "http://otlp"),
+				"victorialogs":  vlogsdemo.NewStore(client, "http://victorialogs"),
+				"opensearch":    osdemo.NewStore(client, "http://opensearch"),
+				"elasticsearch": osdemo.NewStore(client, "http://elasticsearch"),
+				"tempo":         tempodemo.NewStore(client, "http://tempo", "http://otlp"),
 			},
 		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
-			for _, key := range []string{"DATAGEN_VICTORIALOGS_URL", "DATAGEN_OPENSEARCH_URL", "DATAGEN_TEMPO_URL", "DATAGEN_TEMPO_OTLP_URL"} {
+			for _, key := range []string{"DATAGEN_VICTORIALOGS_URL", "DATAGEN_OPENSEARCH_URL", "DATAGEN_ELASTICSEARCH_URL", "DATAGEN_TEMPO_URL", "DATAGEN_TEMPO_OTLP_URL"} {
 				t.Setenv(key, c.Env[key])
 			}
 

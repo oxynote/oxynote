@@ -39,8 +39,9 @@ const WORD_BEFORE_CURSOR =
 const WORD_CHARS = /^(?:\\[\s\S]|[^\s()[\]{}":^~\\])*$/
 const WORD_CHAR = /[^\s()[\]{}":^~\\]/
 
-// a value Lucene reads as one plain term, so it needs no quotes
-const BARE_VALUE = /^[\p{L}\p{Nd}_@][\p{L}\p{Nd}_.@-]*$/u
+// a value that needs no quotes. Lucene would read web-0 or 東京 as one term
+// too, but on a text field the cluster splits it and matches either part.
+const BARE_VALUE = /^[A-Za-z0-9_]+$/
 
 // the characters Lucene reads as syntax in a term. A backslash before one
 // makes Lucene read it as text.

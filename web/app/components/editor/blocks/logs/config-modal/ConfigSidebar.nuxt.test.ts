@@ -31,6 +31,7 @@ const LOG_TYPES = [
 	DataSourceType.Loki,
 	DataSourceType.VictoriaLogs,
 	DataSourceType.OpenSearch,
+	DataSourceType.Elasticsearch,
 ]
 
 // the editable flag is a shared cookie state, the editor store and the
