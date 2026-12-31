@@ -2,6 +2,8 @@ package assistant
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -621,17 +623,19 @@ func Test_session_handleMessage(t *testing.T) {
 		"Oversized result is read back from where it was stored": {
 			Responses: []*schema.Message{
 				toolCall("1", string(tools.NameListTags), `{}`),
-				toolCall("2", string(tools.NameReadToolOutput), `{"file_path":"/tmp/trunc/1"}`),
+				toolCall("2", string(tools.NameReadToolOutput), fmt.Sprintf(`{"file_path":%q}`, filepath.FromSlash("/tmp/trunc/1"))),
 				schema.AssistantMessage("here they are", nil),
 			},
 			Content: "list every tag",
-			Tags:    tag.Summaries{{TagName: strings.Repeat("a", 60_000)}},
+			// a page of two-byte letters is over the size limit, and must
+			// still not be stored a second time.
+			Tags:    tag.Summaries{{TagName: strings.Repeat("ą", 60_000)}},
 			Settles: true,
 			Stores: storeCalls{
 				HistoryGet:    2,
 				HistorySet:    1,
 				BlobGet:       1,
-				BlobSet:       2,
+				BlobSet:       1,
 				BlobDelete:    2,
 				PendingGet:    1,
 				PendingDelete: 1,

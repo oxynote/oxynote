@@ -27,6 +27,8 @@ const _maxToolResultChars = 50_000
 // Summarization summarises the conversation past a threshold. Write and
 // load_tools results are never cleared: the model must remember what it
 // changed, and a loaded group stays callable through its references.
+// A read_tool_output page is never truncated: it is counted in
+// characters, so in bytes it can be over the limit.
 func NewCompaction(
 	ctx context.Context,
 	summaryModel model.ToolCallingChatModel,
@@ -47,6 +49,7 @@ func NewCompaction(
 		ReadFileToolName:     string(tools.NameReadToolOutput),
 		MaxLengthForTrunc:    _maxToolResultChars,
 		ClearExcludeTools:    kept,
+		TruncExcludeTools:    []string{string(tools.NameReadToolOutput)},
 		ClearMessageRewriter: newClearRewriter(kept),
 	})
 	if err != nil {

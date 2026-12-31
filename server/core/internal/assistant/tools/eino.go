@@ -22,11 +22,17 @@ import (
 // provide it.
 const NameReadToolOutput Name = "read_tool_output"
 
-// readToolOutput hands the model back a result the reduction middleware
-// moved out of the conversation.
+// _maxReadToolOutputRunes is the most of a stored output one call returns.
+const _maxReadToolOutputRunes = 40_000
+
+// readToolOutput hands the model back one page of a result the reduction
+// middleware moved out of the conversation.
 type readToolOutput struct {
 	// FilePath is the stored output to retrieve.
 	FilePath string `json:"file_path"`
+
+	// Offset is the character the page starts at.
+	Offset int `json:"offset"`
 }
 
 // Info returns the tool's model-facing description.
@@ -34,9 +40,10 @@ func (readToolOutput) Info() Info {
 	return Info{
 		Name:        NameReadToolOutput,
 		Traits:      Traits{Internal: true},
-		Description: "Return the full output of an earlier tool call that was too large to keep in the conversation.",
+		Description: "Return one page of an earlier tool output that was too large to keep in the conversation.",
 		Properties: map[string]any{
 			"file_path": map[string]any{"type": "string", "description": "The path shown in the truncation notice."},
+			"offset":    map[string]any{"type": "integer", "minimum": 0, "default": 0, "description": "The character to start from."},
 		},
 		Required: []string{"file_path"},
 	}
@@ -51,9 +58,31 @@ func (rt readToolOutput) Validate() error {
 	return nil
 }
 
-// Exec returns the stored output.
+// Exec returns one page of the stored output, with a note when more is left.
 func (rt readToolOutput) Exec(inp Input) (any, error) {
-	return inp.ReadToolOutput(rt.FilePath)
+	full, err := inp.ReadToolOutput(rt.FilePath)
+	if err != nil {
+		return nil, err
+	}
+
+	runes := []rune(full)
+	start := max(rt.Offset, 0)
+
+	if start >= len(runes) {
+		return nil, fmt.Errorf("offset %d is past the end: the output has %d characters, so pass a smaller offset", start, len(runes))
+	}
+
+	end := min(start+_maxReadToolOutputRunes, len(runes))
+	page := string(runes[start:end])
+
+	if end == len(runes) {
+		return page, nil
+	}
+
+	return fmt.Sprintf(
+		"%s\n\n[Characters %d to %d of %d. To read on, pass file_path=%q and offset=%d.]",
+		page, start, end, len(runes), rt.FilePath, end,
+	), nil
 }
 
 // einoTool adapts one of this package's tools to the interface the

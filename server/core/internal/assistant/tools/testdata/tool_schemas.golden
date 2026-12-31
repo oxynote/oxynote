@@ -773,13 +773,19 @@
     "name": "query_data_source"
   },
   "read_tool_output": {
-    "desc": "Return the full output of an earlier tool call that was too large to keep in the conversation.",
+    "desc": "Return one page of an earlier tool output that was too large to keep in the conversation.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
         "file_path": {
           "description": "The path shown in the truncation notice.",
           "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "description": "The character to start from.",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [

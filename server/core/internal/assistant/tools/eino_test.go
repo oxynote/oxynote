@@ -32,6 +32,7 @@ func Test_readToolOutput_Info(t *testing.T) {
 	assert.Equal(t, NameReadToolOutput, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Contains(t, info.Properties, "file_path")
+	assert.Contains(t, info.Properties, "offset")
 	assert.Equal(t, []string{"file_path"}, info.Required)
 }
 
@@ -63,12 +64,17 @@ func Test_readToolOutput_Validate(t *testing.T) {
 func Test_readToolOutput_Exec(t *testing.T) {
 	t.Parallel()
 
+	// a page is counted in characters, so each of these takes two bytes.
+	oversized := strings.Repeat("ą", 60_000)
+
 	cc := map[string]struct {
+		Tool   readToolOutput
 		Input  *InputMock
 		Result any
 		Err    error
 	}{
 		"Error returned by Input.ReadToolOutput": {
+			Tool: readToolOutput{FilePath: "trunc/1"},
 			Input: &InputMock{
 				ReadToolOutputFunc: func(string) (string, error) {
 					return "", errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`)
@@ -79,6 +85,43 @@ func Test_readToolOutput_Exec(t *testing.T) {
 		// the stored output is already serialised, so it comes back as a
 		// string the adapter passes through.
 		"Stored output is returned": {
+			Tool: readToolOutput{FilePath: "trunc/1"},
+			Input: &InputMock{
+				ReadToolOutputFunc: func(string) (string, error) {
+					return "payload", nil
+				},
+			},
+			Result: "payload",
+		},
+		"First page tells how to read the next": {
+			Tool: readToolOutput{FilePath: "trunc/1"},
+			Input: &InputMock{
+				ReadToolOutputFunc: func(string) (string, error) {
+					return oversized, nil
+				},
+			},
+			Result: strings.Repeat("ą", 40_000) + "\n\n[Characters 0 to 40000 of 60000. To read on, pass file_path=\"trunc/1\" and offset=40000.]",
+		},
+		"Last page has no note": {
+			Tool: readToolOutput{FilePath: "trunc/1", Offset: 40_000},
+			Input: &InputMock{
+				ReadToolOutputFunc: func(string) (string, error) {
+					return oversized, nil
+				},
+			},
+			Result: strings.Repeat("ą", 20_000),
+		},
+		"Offset past the end": {
+			Tool: readToolOutput{FilePath: "trunc/1", Offset: 7},
+			Input: &InputMock{
+				ReadToolOutputFunc: func(string) (string, error) {
+					return "payload", nil
+				},
+			},
+			Err: errors.New("offset 7 is past the end: the output has 7 characters, so pass a smaller offset"),
+		},
+		"Negative offset starts at the beginning": {
+			Tool: readToolOutput{FilePath: "trunc/1", Offset: -5},
 			Input: &InputMock{
 				ReadToolOutputFunc: func(string) (string, error) {
 					return "payload", nil
@@ -92,7 +135,7 @@ func Test_readToolOutput_Exec(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := readToolOutput{FilePath: "trunc/1"}.Exec(c.Input)
+			res, err := c.Tool.Exec(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Input.ReadToolOutputCalls()
@@ -415,7 +458,7 @@ func Test_Info_toEino(t *testing.T) {
 
 	// every session sends the whole tool list, and an MCP client keeps
 	// it in context, so its size is capped.
-	assert.Less(t, len(data), 34100, "the tool list has grown past its budget")
+	assert.Less(t, len(data), 34200, "the tool list has grown past its budget")
 
 	// a description change is meant to be reviewed as a golden diff, so
 	// the file is rewritten on request rather than by hand.
