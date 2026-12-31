@@ -1079,7 +1079,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 	describe("labels", { concurrent: false }, () => {
 		it.for(
 			Object.values(DataSourceType).filter(
-				(type) => !isDataSourceLuceneBased(type),
+				(type) => !isDataSourceElasticsearchBased(type),
 			),
 		)("labels the %s fields plainly", async (type, { expect }) => {
 			const wrapper = await mountAction({ creationType: type })

@@ -27,6 +27,21 @@ export function isDataSourceSQLBased(
 	}
 }
 
+// OpenSearch is a fork of Elasticsearch, so they share the same settings
+export function isDataSourceElasticsearchBased(
+	type: DataSourceType | null | undefined,
+): boolean {
+	switch (type) {
+		case DataSourceType.OpenSearch:
+		case DataSourceType.Elasticsearch:
+			return true
+		default:
+			return false
+	}
+}
+
+// only the query editor may ask this. Settings do not depend on the query
+// language, and these sources can get other languages.
 export function isDataSourceLuceneBased(
 	type: DataSourceType | null | undefined,
 ): boolean {
