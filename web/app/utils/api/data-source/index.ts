@@ -42,7 +42,7 @@ export function isDataSourceElasticsearchBased(
 
 // only the query editor may ask this. Settings do not depend on the query
 // language, and these sources can get other languages.
-export function isDataSourceLuceneBased(
+export function dataSourceSupportsLucene(
 	type: DataSourceType | null | undefined,
 ): boolean {
 	switch (type) {

@@ -243,7 +243,7 @@ export function useQueryEditorExtension(
 		t,
 		dataSourceId,
 		timeRange,
-		() => isDataSourceLuceneBased(selectedDataSourceType.value),
+		() => dataSourceSupportsLucene(selectedDataSourceType.value),
 		variables,
 	)
 

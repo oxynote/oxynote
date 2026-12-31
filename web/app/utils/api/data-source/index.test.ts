@@ -2,7 +2,7 @@ import { describe, it } from "vitest"
 import {
 	DataSourceType,
 	isDataSourceElasticsearchBased,
-	isDataSourceLuceneBased,
+	dataSourceSupportsLucene,
 	isDataSourceSQLBased,
 } from "./index"
 
@@ -44,7 +44,7 @@ describe("isDataSourceElasticsearchBased", () => {
 	})
 })
 
-describe("isDataSourceLuceneBased", () => {
+describe("dataSourceSupportsLucene", () => {
 	it.for([
 		{ type: DataSourceType.OpenSearch, expected: true },
 		{ type: DataSourceType.Elasticsearch, expected: true },
@@ -59,6 +59,6 @@ describe("isDataSourceLuceneBased", () => {
 		{ type: null, expected: false },
 		{ type: undefined, expected: false },
 	])("returns $expected for $type", ({ type, expected }, { expect }) => {
-		expect(isDataSourceLuceneBased(type)).toBe(expected)
+		expect(dataSourceSupportsLucene(type)).toBe(expected)
 	})
 })
