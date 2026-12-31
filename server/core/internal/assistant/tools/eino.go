@@ -22,17 +22,16 @@ import (
 // provide it.
 const NameReadToolOutput Name = "read_tool_output"
 
-// _maxReadToolOutputRunes caps each page returned by read_tool_output so
-// responses stay small enough not to trigger another offload.
+// _maxReadToolOutputRunes is the most of a stored output one call returns.
 const _maxReadToolOutputRunes = 40_000
 
-// readToolOutput hands the model back a bounded slice of a result the
-// reduction middleware moved out of the conversation.
+// readToolOutput hands the model back one page of a result the reduction
+// middleware moved out of the conversation.
 type readToolOutput struct {
 	// FilePath is the stored output to retrieve.
 	FilePath string `json:"file_path"`
 
-	// Offset is the rune index to start reading from.
+	// Offset is the character the page starts at.
 	Offset int `json:"offset"`
 }
 
@@ -41,10 +40,10 @@ func (readToolOutput) Info() Info {
 	return Info{
 		Name:        NameReadToolOutput,
 		Traits:      Traits{Internal: true},
-		Description: "Return a page of an offloaded tool output.",
+		Description: "Return one page of an earlier tool output that was too large to keep in the conversation.",
 		Properties: map[string]any{
 			"file_path": map[string]any{"type": "string", "description": "The path shown in the truncation notice."},
-			"offset":    map[string]any{"type": "integer", "minimum": 0, "default": 0, "description": "Rune offset to start reading from."},
+			"offset":    map[string]any{"type": "integer", "minimum": 0, "default": 0, "description": "The character to start from."},
 		},
 		Required: []string{"file_path"},
 	}
@@ -59,7 +58,7 @@ func (rt readToolOutput) Validate() error {
 	return nil
 }
 
-// Exec returns one bounded page of the stored output.
+// Exec returns one page of the stored output, with a note when more is left.
 func (rt readToolOutput) Exec(inp Input) (any, error) {
 	full, err := inp.ReadToolOutput(rt.FilePath)
 	if err != nil {
@@ -67,7 +66,12 @@ func (rt readToolOutput) Exec(inp Input) (any, error) {
 	}
 
 	runes := []rune(full)
-	start := min(max(rt.Offset, 0), len(runes))
+	start := max(rt.Offset, 0)
+
+	if start >= len(runes) {
+		return nil, fmt.Errorf("offset %d is past the end: the output has %d characters, so pass a smaller offset", start, len(runes))
+	}
+
 	end := min(start+_maxReadToolOutputRunes, len(runes))
 	page := string(runes[start:end])
 
@@ -76,11 +80,8 @@ func (rt readToolOutput) Exec(inp Input) (any, error) {
 	}
 
 	return fmt.Sprintf(
-		"%s\n\n[Truncated: showing from offset %d of %d runes; pass offset=%d to read more]",
-		page,
-		start,
-		len(runes),
-		end,
+		"%s\n\n[Characters %d to %d of %d. To read on, pass file_path=%q and offset=%d.]",
+		page, start, end, len(runes), rt.FilePath, end,
 	), nil
 }
 

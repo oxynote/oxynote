@@ -773,7 +773,7 @@
     "name": "query_data_source"
   },
   "read_tool_output": {
-    "desc": "Return a page of an offloaded tool output.",
+    "desc": "Return one page of an earlier tool output that was too large to keep in the conversation.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -783,7 +783,7 @@
         },
         "offset": {
           "default": 0,
-          "description": "Rune offset to start reading from.",
+          "description": "The character to start from.",
           "minimum": 0,
           "type": "integer"
         }

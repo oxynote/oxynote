@@ -64,7 +64,8 @@ func Test_readToolOutput_Validate(t *testing.T) {
 func Test_readToolOutput_Exec(t *testing.T) {
 	t.Parallel()
 
-	oversized := strings.Repeat("a", 60_000)
+	// a page is counted in characters, so each of these takes two bytes.
+	oversized := strings.Repeat("ą", 60_000)
 
 	cc := map[string]struct {
 		Tool   readToolOutput
@@ -81,6 +82,8 @@ func Test_readToolOutput_Exec(t *testing.T) {
 			},
 			Err: errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
 		},
+		// the stored output is already serialised, so it comes back as a
+		// string the adapter passes through.
 		"Stored output is returned": {
 			Tool: readToolOutput{FilePath: "trunc/1"},
 			Input: &InputMock{
@@ -90,31 +93,34 @@ func Test_readToolOutput_Exec(t *testing.T) {
 			},
 			Result: "payload",
 		},
-		"Oversized output is capped to max page size with note": {
-			Tool: readToolOutput{FilePath: "trunc/1", Offset: 0},
+		"First page tells how to read the next": {
+			Tool: readToolOutput{FilePath: "trunc/1"},
 			Input: &InputMock{
 				ReadToolOutputFunc: func(string) (string, error) {
 					return oversized, nil
 				},
 			},
-			Result: fmt.Sprintf(
-				"%s\n\n[Truncated: showing from offset %d of %d runes; pass offset=%d to read more]",
-				oversized[:_maxReadToolOutputRunes],
-				0,
-				60_000,
-				_maxReadToolOutputRunes,
-			),
+			Result: strings.Repeat("ą", 40_000) + "\n\n[Characters 0 to 40000 of 60000. To read on, pass file_path=\"trunc/1\" and offset=40000.]",
 		},
-		"Second page reads the remaining output": {
-			Tool: readToolOutput{FilePath: "trunc/1", Offset: _maxReadToolOutputRunes},
+		"Last page has no note": {
+			Tool: readToolOutput{FilePath: "trunc/1", Offset: 40_000},
 			Input: &InputMock{
 				ReadToolOutputFunc: func(string) (string, error) {
 					return oversized, nil
 				},
 			},
-			Result: oversized[_maxReadToolOutputRunes:],
+			Result: strings.Repeat("ą", 20_000),
 		},
-		"Negative offset is clamped to zero": {
+		"Offset past the end": {
+			Tool: readToolOutput{FilePath: "trunc/1", Offset: 7},
+			Input: &InputMock{
+				ReadToolOutputFunc: func(string) (string, error) {
+					return "payload", nil
+				},
+			},
+			Err: errors.New("offset 7 is past the end: the output has 7 characters, so pass a smaller offset"),
+		},
+		"Negative offset starts at the beginning": {
 			Tool: readToolOutput{FilePath: "trunc/1", Offset: -5},
 			Input: &InputMock{
 				ReadToolOutputFunc: func(string) (string, error) {
@@ -175,19 +181,19 @@ func Test_einoTool_Run(t *testing.T) {
 			Err:       assert.AnError,
 			ErrPrefix: "get_document: invalid input: ",
 		},
+		// a stored result is serialised already, so it comes back as it
+		// was stored rather than as a JSON string.
+		"Serialised result is passed through": {
+			Tool:   register[readToolOutput](),
+			Args:   `{"file_path":"trunc/1"}`,
+			Result: `{"stored":true}`,
+		},
 		// the tool's own output comes back as it is.
 		"Successful run": {
 			Tool:                   register[listDocuments](),
 			Args:                   `{}`,
 			FetchDocumentTreeCalls: 1,
 			Result:                 `{"documents":[]}`,
-		},
-		// read_tool_output returns plain text directly so stored JSON is
-		// not escaped a second time.
-		"Paginated stored result is returned": {
-			Tool:   register[readToolOutput](),
-			Args:   `{"file_path":"trunc/1"}`,
-			Result: `{"stored":true}`,
 		},
 	}
 
@@ -452,7 +458,7 @@ func Test_Info_toEino(t *testing.T) {
 
 	// every session sends the whole tool list, and an MCP client keeps
 	// it in context, so its size is capped.
-	assert.Less(t, len(data), 34400, "the tool list has grown past its budget")
+	assert.Less(t, len(data), 34200, "the tool list has grown past its budget")
 
 	// a description change is meant to be reviewed as a golden diff, so
 	// the file is rewritten on request rather than by hand.
