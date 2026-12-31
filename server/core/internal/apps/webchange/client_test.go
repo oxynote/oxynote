@@ -12,6 +12,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/jarcoal/httpmock"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -375,8 +376,8 @@ func Test_Client_DeleteWatcher(t *testing.T) {
 	cc := map[string]struct {
 		Unconfigured bool
 		BaseURL      string
-		Status       int
-		Body         string
+		DeleteResp   httpmock.Responder
+		FetchResp    httpmock.Responder
 		Requests     int
 		Err          error
 	}{
@@ -388,22 +389,39 @@ func Test_Client_DeleteWatcher(t *testing.T) {
 			Err:     assert.AnError,
 		},
 		"Error returned by http.Client.Do": {
-			BaseURL: "unsupported://test.com",
-			Err:     assert.AnError,
+			DeleteResp: httpmock.NewErrorResponder(assert.AnError),
+			Requests:   1,
+			Err:        assert.AnError,
 		},
 		"Deleted watch succeeds": {
-			Status:   http.StatusNoContent,
-			Requests: 1,
+			DeleteResp: httpmock.NewStringResponder(http.StatusNoContent, ""),
+			Requests:   1,
 		},
 		"Missing watch is tolerated": {
-			Status:   http.StatusNotFound,
-			Requests: 1,
+			DeleteResp: httpmock.NewStringResponder(http.StatusNotFound, ""),
+			Requests:   1,
+		},
+		"Bad request for a missing watch succeeds": {
+			DeleteResp: httpmock.NewStringResponder(http.StatusBadRequest, "missing"),
+			FetchResp:  httpmock.NewStringResponder(http.StatusNotFound, ""),
+			Requests:   2,
+		},
+		"Bad request for an existing watch keeps the delete error": {
+			DeleteResp: httpmock.NewStringResponder(http.StatusBadRequest, "invalid"),
+			FetchResp:  httpmock.NewStringResponder(http.StatusOK, `{"url":"https://example.com"}`),
+			Requests:   2,
+			Err:        errors.New("api error (status 400): invalid"),
+		},
+		"Error returned by FetchWatcher keeps the delete error": {
+			DeleteResp: httpmock.NewStringResponder(http.StatusBadRequest, "invalid"),
+			FetchResp:  httpmock.NewStringResponder(http.StatusInternalServerError, "boom"),
+			Requests:   2,
+			Err:        errors.New("api error (status 400): invalid"),
 		},
 		"Other statuses surface the API error body": {
-			Status:   http.StatusInternalServerError,
-			Body:     `boom`,
-			Requests: 1,
-			Err:      errors.New("api error (status 500): boom"),
+			DeleteResp: httpmock.NewStringResponder(http.StatusInternalServerError, "boom"),
+			Requests:   1,
+			Err:        errors.New("api error (status 500): boom"),
 		},
 	}
 
@@ -411,7 +429,21 @@ func Test_Client_DeleteWatcher(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			client, captured := newTestClient(t, c.Status, c.Body)
+			client := NewClient("https://test.com", "test-key")
+			hc, mt := testutil.MockHTTP()
+			client.client = hc
+
+			url := client.baseURL + "/api/v1/watch/uuid-1"
+			if c.DeleteResp != nil {
+				mt.RegisterResponder(http.MethodDelete, url, func(req *http.Request) (*http.Response, error) {
+					assert.Equal(t, "test-key", req.Header.Get("X-Api-Key"))
+
+					return c.DeleteResp(req)
+				})
+			}
+
+			mt.RegisterResponder(http.MethodGet, url, c.FetchResp)
+			mt.RegisterNoResponder(httpmock.NewNotFoundResponder(t.Error))
 
 			if c.Unconfigured {
 				client.baseURL = ""
@@ -422,16 +454,8 @@ func Test_Client_DeleteWatcher(t *testing.T) {
 			}
 
 			err := client.DeleteWatcher(t.Context(), "uuid-1")
-
-			assert.Equal(t, c.Requests, captured.requests)
-
-			if c.Requests > 0 {
-				assert.Equal(t, http.MethodDelete, captured.method)
-				assert.Equal(t, "/api/v1/watch/uuid-1", captured.path)
-				assert.Equal(t, "test-key", captured.apiKey)
-			}
-
 			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Requests, mt.GetTotalCallCount())
 		})
 	}
 }

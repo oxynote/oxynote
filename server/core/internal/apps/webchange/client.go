@@ -216,11 +216,20 @@ func (c *Client) DeleteWatcher(ctx context.Context, uuid string) error {
 	}
 	defer resp.Body.Close() //nolint:errcheck // error provides no meaningful info
 
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
-		return c.parseErrorResponse(resp)
+	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
+		return nil
 	}
 
-	return nil
+	deleteErr := c.parseErrorResponse(resp)
+	if resp.StatusCode == http.StatusBadRequest {
+		// changedetection.io can return 400 for a missing watch. Only a
+		// follow-up 404 confirms that the watch is gone.
+		if _, err := c.FetchWatcher(ctx, uuid); err != nil && errors.Is(err, ErrWatcherNotFound) {
+			return nil
+		}
+	}
+
+	return deleteErr
 }
 
 // parseErrorResponse parses an error response from the API.
