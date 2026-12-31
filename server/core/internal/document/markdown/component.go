@@ -343,13 +343,16 @@ func (shortcodeParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) as
 	return &shortcode{tag: component{name: string(m[1]), attributes: string(m[2]), shortcode: true}}
 }
 
-// components adds the component and shortcode parsers to goldmark.
+// components adds the component, shortcode and SVG parsers to goldmark.
 type components struct{}
 
-// Extend registers the component and shortcode parsers.
+// Extend registers the component, shortcode and SVG parsers.
 func (components) Extend(m goldmark.Markdown) {
 	m.Parser().AddOptions(
-		parser.WithBlockParsers(util.Prioritized(componentParser{}, _calloutParserPriority)),
+		parser.WithBlockParsers(
+			util.Prioritized(componentParser{}, _calloutParserPriority),
+			util.Prioritized(svgParser{}, _svgParserPriority),
+		),
 		parser.WithInlineParsers(util.Prioritized(shortcodeParser{}, _calloutParserPriority)),
 	)
 }
