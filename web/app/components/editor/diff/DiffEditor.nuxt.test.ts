@@ -16,6 +16,7 @@ import {
 import { afterEach, beforeEach, describe, it, onTestFinished, vi } from "vitest"
 import * as Y from "yjs"
 import DiffEditor from "./DiffEditor.vue"
+import { DIFF_RECOMPUTE_TX_META } from "./diff-content-lock"
 import { DiffStatus } from "./position-map"
 import {
 	DOCUMENT_PARTS,
@@ -516,6 +517,136 @@ describe("<DiffEditor>", { concurrent: false }, () => {
 			}, WAIT_FOR_OPTIONS)
 		})
 
+		it.for(["before", "after"])(
+			"shows a teammate's edit made right %s a comment starts on draft text",
+			async (when, { expect }) => {
+				const branches = openBranches(
+					withIntro([paragraphJSON("p", "keep old tail")]),
+					withIntro([paragraphJSON("p", "keep new tail")]),
+				)
+				const diff = await openDiff(branches)
+				const edit = () => {
+					branches.draft
+						.getXmlFragment("content")
+						.insert(0, [paragraph("from a teammate")])
+				}
+				selectText(diff, "new")
+
+				if (when === "before") {
+					edit()
+				}
+
+				emitFrom(branches.mounted(), TextBubbleMenu, "add-thread")
+				if (when === "after") {
+					edit()
+				}
+
+				await vi.waitFor(() => {
+					expect(diff.getText()).toContain("from a teammate")
+				}, WAIT_FOR_OPTIONS)
+				expect(diff.getText()).toContain("keep oldnew tail")
+			},
+		)
+
+		it("does not redraw the changes for the comment's own write", async ({
+			expect,
+		}) => {
+			const branches = openBranches(
+				withIntro([paragraphJSON("p", "keep old tail")]),
+				withIntro([paragraphJSON("p", "keep new tail")]),
+			)
+			const diff = await openDiff(branches)
+			let redraws = 0
+			diff.on("transaction", ({ transaction }) => {
+				if (transaction.getMeta(DIFF_RECOMPUTE_TX_META)) {
+					redraws++
+				}
+			})
+
+			selectText(diff, "new")
+			emitFrom(branches.mounted(), TextBubbleMenu, "add-thread")
+			await flushPromises()
+			await saveComment(branches)
+			// longer than the redraw waits after a change
+			await new Promise((resolve) => setTimeout(resolve, 500))
+
+			expect(commentedText(branches.content.state.doc)).toBe("new")
+			expect(redraws).toBe(0)
+		})
+
+		it.for(["new", "keep", "keep oldnew tail"])(
+			"removes the highlight from '%s' once a teammate resolves the comment just made",
+			async (text, { expect }) => {
+				const branches = openBranches(
+					withIntro([paragraphJSON("p", "keep old tail")]),
+					withIntro([paragraphJSON("p", "keep new tail")]),
+				)
+				await commentOnText(branches, text)
+				const diff = shownDiff(branches)
+				expect(commentedText(diff.state.doc)).toBe(text)
+
+				branches.content.commands.removeCommentMark(COMMENT_ID)
+				seedComments([])
+
+				await vi.waitFor(() => {
+					expect(commentedText(diff.state.doc)).toBe("")
+				}, WAIT_FOR_OPTIONS)
+			},
+		)
+
+		it("keeps the comment on a block that is removed while it is written", async ({
+			expect,
+		}) => {
+			const branches = openBranches(
+				withIntro([paragraphJSON("p", "kept line")]),
+				withIntro([paragraphJSON("p", "kept line")]),
+			)
+			const diff = await openDiff(branches)
+			emitFrom(
+				branches.mounted(),
+				BlockHandle,
+				"add-node-comment",
+				findBlock(diff.state.doc, (node) => node.attrs.uid === "p"),
+			)
+			await flushPromises()
+
+			await removeFromDraft(branches, "p")
+			await saveComment(branches)
+
+			await vi.waitFor(() => {
+				expect(commentedBlocks(diff.state.doc)).toEqual(["p"])
+			}, WAIT_FOR_OPTIONS)
+			expect(commentedBlocks((await openDiff(branches)).state.doc)).toEqual([
+				"p",
+			])
+		})
+
+		it.for([
+			{ selected: "keep", kept: "keep" },
+			{ selected: "old", kept: "old" },
+			{ selected: "keep oldnew tail", kept: "keep old tail" },
+		])(
+			"keeps the comment on '$selected' when its block is removed while it is written",
+			async ({ selected, kept }, { expect }) => {
+				const branches = openBranches(
+					withIntro([paragraphJSON("p", "keep old tail")]),
+					withIntro([paragraphJSON("p", "keep new tail")]),
+				)
+				const diff = await openDiff(branches)
+				selectText(diff, selected)
+				emitFrom(branches.mounted(), TextBubbleMenu, "add-thread")
+				await flushPromises()
+
+				await removeFromDraft(branches, "p")
+				await saveComment(branches)
+
+				await vi.waitFor(() => {
+					expect(commentedText(diff.state.doc)).toBe(kept)
+				}, WAIT_FOR_OPTIONS)
+				expect(commentedText((await openDiff(branches)).state.doc)).toBe(kept)
+			},
+		)
+
 		it("removes the highlight from removed text once a teammate resolves the comment", async ({
 			expect,
 		}) => {
@@ -720,6 +851,31 @@ async function openDiff(branches: Branches): Promise<Editor> {
 	await flushPromises()
 
 	return wrapper.findComponent(TextBubbleMenu).props("editor") as Editor
+}
+
+function shownDiff(branches: Branches): Editor {
+	return branches
+		.mounted()
+		.findComponent(TextBubbleMenu)
+		.props("editor") as Editor
+}
+
+// removeFromDraft deletes a block of the draft and waits until the open
+// diff shows it as removed
+async function removeFromDraft(branches: Branches, uid: string) {
+	const { state, view } = branches.content
+	const pos = findBlock(state.doc, (node) => node.attrs.uid === uid)
+	view.dispatch(
+		state.tr.delete(pos, pos + (state.doc.nodeAt(pos)?.nodeSize ?? 0)),
+	)
+
+	await vi.waitFor(() => {
+		findBlock(
+			shownDiff(branches).state.doc,
+			(node) =>
+				node.attrs.uid === uid && node.attrs.diffStatus === DiffStatus.Removed,
+		)
+	}, WAIT_FOR_OPTIONS)
 }
 
 // commentOnText comments on the text from the start of the first match to
