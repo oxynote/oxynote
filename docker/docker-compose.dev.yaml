@@ -128,7 +128,7 @@ services:
         max-file: "3"
   victorialogs:
     container_name: victorialogs
-    image: victoriametrics/victoria-logs:v1.56.0
+    image: victoriametrics/victoria-logs:v1.57.0
     command:
       - -storageDataPath=/vlogs
       - -retentionPeriod=14d
