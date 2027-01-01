@@ -28,7 +28,7 @@ const nodeCommentState = ref<NodeCommentOverlayState | null>(null)
 const textCommentState = ref<TextCommentIndicatorState | null>(null)
 const hoveredBlockId = ref<string | null>(null)
 
-const { editor, positionMap, destroy, suppressNextRecompute } = useDiffEditor(
+const { editor, positionMap, destroy, writeWithoutRecompute } = useDiffEditor(
 	() => props.targetBranchYdoc,
 	() => props.activeBranchYdoc,
 	contentExtensionsWithIDs(t, true, {
@@ -91,7 +91,7 @@ onBeforeUnmount(() => {
 				:diff-context="{
 					diffEditor: editor,
 					positionMap,
-					suppressNextRecompute,
+					writeWithoutRecompute,
 				}"
 			/>
 			<CommentIndicatorContainer

@@ -65,7 +65,42 @@ describe("useDiffEditor", { concurrent: false }, () => {
 		}
 	})
 
-	it("skips one recompute after suppressNextRecompute", ({ expect }) => {
+	it("recomputes for every change but the one written without a recompute", ({
+		expect,
+	}) => {
+		vi.useFakeTimers()
+
+		try {
+			const active = makeYdoc("hello")
+			const diff = useDiffEditor(
+				() => makeYdoc("hello"),
+				() => active,
+				CONTENT_STUB_EXTENSIONS,
+			)
+			const content = active.getXmlFragment("content")
+
+			diff.writeWithoutRecompute(() => {
+				content.insert(1, [paragraphElem("world")])
+			})
+			vi.advanceTimersByTime(2000)
+
+			expect(diff.editor.value?.getText()).not.toContain("world")
+
+			diff.writeWithoutRecompute(() => {
+				content.insert(2, [paragraphElem("more")])
+			})
+			content.insert(3, [paragraphElem("edit")])
+			vi.advanceTimersByTime(250)
+
+			expect(diff.editor.value?.getText()).toContain("edit")
+
+			diff.destroy()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("recomputes again after a write that failed", ({ expect }) => {
 		vi.useFakeTimers()
 
 		try {
@@ -76,17 +111,15 @@ describe("useDiffEditor", { concurrent: false }, () => {
 				CONTENT_STUB_EXTENSIONS,
 			)
 
-			diff.suppressNextRecompute()
+			expect(() => {
+				diff.writeWithoutRecompute(() => {
+					throw new Error("the write failed")
+				})
+			}).toThrow("the write failed")
 			active.getXmlFragment("content").insert(1, [paragraphElem("world")])
 			vi.advanceTimersByTime(250)
 
-			expect(diff.editor.value?.getText()).not.toContain("world")
-
-			active.getXmlFragment("content").insert(2, [paragraphElem("more")])
-			vi.advanceTimersByTime(250)
-
 			expect(diff.editor.value?.getText()).toContain("world")
-			expect(diff.editor.value?.getText()).toContain("more")
 
 			diff.destroy()
 		} finally {

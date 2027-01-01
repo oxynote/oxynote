@@ -1,7 +1,11 @@
 import type { CommandProps, Editor } from "@tiptap/core"
 import { Schema, type Node as PMNode } from "@tiptap/pm/model"
 import { EditorState, type Transaction } from "@tiptap/pm/state"
-import { COMMENT_MARK_NAME, DIFF_TEXT_ADDED_MARK_NAME } from "../mark-names"
+import {
+	COMMENT_MARK_NAME,
+	DIFF_TEXT_ADDED_MARK_NAME,
+	DIFF_TEXT_REMOVED_MARK_NAME,
+} from "../mark-names"
 import { docBuilder, makeDispatchEditor } from "../test-helpers"
 import type { DiffStatus } from "../diff/position-map"
 import type { DocumentComment } from "~/utils/api/comment"
@@ -11,8 +15,10 @@ import type { DocumentComment } from "~/utils/api/comment"
 // (non-inclusive, coexisting with other marks), the diff added mark,
 // and block nodes carrying the nodeCommentId / uid / diffStatus attrs
 const schema = new Schema<
-	"doc" | "paragraph" | "wrapper" | "hardBreak" | "text",
-	typeof COMMENT_MARK_NAME | typeof DIFF_TEXT_ADDED_MARK_NAME
+	"doc" | "paragraph" | "wrapper" | "text",
+	| typeof COMMENT_MARK_NAME
+	| typeof DIFF_TEXT_ADDED_MARK_NAME
+	| typeof DIFF_TEXT_REMOVED_MARK_NAME
 >({
 	nodes: {
 		doc: { content: "block+" },
@@ -34,7 +40,6 @@ const schema = new Schema<
 				diffStatus: { default: null },
 			},
 		},
-		hardBreak: { group: "inline", inline: true },
 		text: { group: "inline" },
 	},
 	marks: {
@@ -44,6 +49,7 @@ const schema = new Schema<
 			excludes: "",
 		},
 		[DIFF_TEXT_ADDED_MARK_NAME]: {},
+		[DIFF_TEXT_REMOVED_MARK_NAME]: {},
 	},
 })
 
@@ -69,10 +75,6 @@ export function wrapper(
 	return schema.nodes.wrapper.create(attrs, children)
 }
 
-export function hardBreak(): PMNode {
-	return schema.nodes.hardBreak.create()
-}
-
 export function text(str: string): PMNode {
 	return schema.text(str)
 }
@@ -94,6 +96,10 @@ export function commentedAdded(str: string, commentId: string): PMNode {
 
 export function added(str: string): PMNode {
 	return schema.text(str, [schema.marks[DIFF_TEXT_ADDED_MARK_NAME].create()])
+}
+
+export function removed(str: string): PMNode {
+	return schema.text(str, [schema.marks[DIFF_TEXT_REMOVED_MARK_NAME].create()])
 }
 
 export function makeEditor(docNode: PMNode): {

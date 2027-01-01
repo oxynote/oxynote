@@ -63,8 +63,8 @@ export interface UseDiffEditorReturn {
 	editor: ShallowRef<Editor | null>
 	positionMap: Ref<PositionMap>
 	destroy: () => void
-	/** skip the next scheduled recompute (used when a comment-only change should not trigger diff refresh) */
-	suppressNextRecompute: () => void
+	/** run a write to the active document that the diff already shows, without a recompute for it */
+	writeWithoutRecompute: (write: () => void) => void
 }
 
 /**
@@ -90,13 +90,7 @@ export function useDiffEditor(
 
 	let destroyed = false
 
-	// tracks how many pending comment-only operations should suppress a
-	// recompute. a counter (not a boolean) so multiple calls before the
-	// debounce fires are handled correctly. the expiry timestamp ensures
-	// stale suppresses don't accidentally swallow a real recompute if a
-	// collab edit arrives much later.
-	let suppressCount = 0
-	let suppressExpiry = 0
+	let ignoreActiveUpdates = false
 
 	// serialized snapshot of the last merged doc. used to skip the
 	// expensive downstream work (doc replacement, DOM reconciliation,
@@ -173,6 +167,13 @@ export function useDiffEditor(
 		void scheduleRecompute()
 	}
 	const onActiveUpdate = () => {
+		// yjs calls this function directly while writeWithoutRecompute is
+		// still running its write. So the flag is on for that write only, and
+		// an edit from anyone else comes before or after it.
+		if (ignoreActiveUpdates) {
+			return
+		}
+
 		void scheduleRecompute()
 	}
 
@@ -256,12 +257,6 @@ export function useDiffEditor(
 			return
 		}
 
-		if (suppressCount > 0 && Date.now() < suppressExpiry) {
-			suppressCount--
-			return
-		}
-		suppressCount = 0
-
 		const rawTarget = extractJSON(currentTargetYdoc)
 		const rawActive = extractJSON(currentActiveYdoc)
 
@@ -313,12 +308,19 @@ export function useDiffEditor(
 		editor.value = null
 	}
 
-	function suppressNextRecompute() {
-		suppressCount++
-		// expire the suppress after one full debounce + maxWait cycle so
-		// stale suppresses don't swallow unrelated recomputes
-		suppressExpiry = Date.now() + debounceMs + maxWaitMs
+	function writeWithoutRecompute(write: () => void) {
+		ignoreActiveUpdates = true
+		// the snapshot does not include this write. If the write is undone
+		// later, the snapshot matches again and the redraw is skipped, so the
+		// old comment stays on screen. Clearing it forces that redraw.
+		previousMergedSnapshot = null
+
+		try {
+			write()
+		} finally {
+			ignoreActiveUpdates = false
+		}
 	}
 
-	return { editor, positionMap, destroy, suppressNextRecompute }
+	return { editor, positionMap, destroy, writeWithoutRecompute }
 }

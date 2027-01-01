@@ -1,5 +1,9 @@
 import type { JSONContent } from "@tiptap/core"
-import type { MarkType, Node as PMNode } from "@tiptap/pm/model"
+import type { Node as PMNode } from "@tiptap/pm/model"
+import {
+	DIFF_TEXT_ADDED_MARK_NAME,
+	DIFF_TEXT_REMOVED_MARK_NAME,
+} from "~/components/editor/mark-names"
 
 export enum DiffStatus {
 	Unchanged = "unchanged",
@@ -134,144 +138,99 @@ export function buildPositionMapFromDoc(doc: PMNode): PositionMap {
 	return entries
 }
 
-export interface SelectionSegment {
-	status: DiffStatus
-	nodeUid: string
-	/** absolute start position in the merged doc */
+// a run of text with one diff status inside one textblock
+export interface TextSegment {
+	status: DiffStatus.Unchanged | DiffStatus.Added | DiffStatus.Removed
 	from: number
-	/** absolute end position in the merged doc */
 	to: number
-	/** offset from the node's start position */
-	fromOffset: number
-	/** offset from the node's start position */
-	toOffset: number
+	// the textblock that holds the text, and its position
+	block: PMNode
+	blockPos: number
 }
 
 /**
- * split a selection range into segments grouped by diff status and
- * node. each segment covers the portion of the selection that falls
- * within a single position map entry.
- *
- * when doc and diffMarkTypes are provided, modified segments are
- * further sub-segmented by inline diff marks so that deleted,
- * added, and unchanged text each get their own segments.
+ * split the text of a range into segments by diff status. a change can sit
+ * at any depth: lists and other transparent wrappers carry no status, and a
+ * modified block can hold removed blocks. So the status of a text is its
+ * inline diff mark, or else the status of the nearest block that has one.
  */
-export function segmentSelectionByDiffStatus(
-	map: PositionMap,
+export function segmentTextByDiffStatus(
+	doc: PMNode,
 	from: number,
 	to: number,
-	doc?: PMNode,
-	diffMarkTypes?: { removed?: MarkType; added?: MarkType },
-): SelectionSegment[] {
-	const segments: SelectionSegment[] = []
+): TextSegment[] {
+	const segments: TextSegment[] = []
 
-	for (const entry of map) {
-		const entryEnd = entry.startPos + entry.nodeSize
-
-		// skip entries entirely before or after the selection
-		if (entryEnd <= from || entry.startPos >= to) {
-			continue
+	doc.nodesBetween(from, to, (block, blockPos) => {
+		if (!block.isTextblock) {
+			return true
 		}
 
-		const segFrom = Math.max(from, entry.startPos)
-		const segTo = Math.min(to, entryEnd)
+		const blockStatus = nearestDiffStatus(doc, blockPos)
 
-		if (segFrom >= segTo) {
-			continue
-		}
+		block.forEach((child, offset) => {
+			const childPos = blockPos + 1 + offset
+			const segFrom = Math.max(from, childPos)
+			const segTo = Math.min(to, childPos + child.nodeSize)
+			if (!child.isText || segFrom >= segTo) {
+				return
+			}
 
-		if (entry.diffStatus === DiffStatus.Modified && doc && diffMarkTypes) {
-			segments.push(
-				...subSegmentByDiffMarks(doc, diffMarkTypes, entry, segFrom, segTo),
-			)
-			continue
-		}
-
-		segments.push({
-			status: entry.diffStatus,
-			nodeUid: entry.uid ?? "",
-			from: segFrom,
-			to: segTo,
-			fromOffset: segFrom - entry.startPos,
-			toOffset: segTo - entry.startPos,
+			const status = textDiffStatus(child, blockStatus)
+			const last = segments.at(-1)
+			if (last?.to === segFrom && last.status === status) {
+				last.to = segTo
+			} else {
+				segments.push({
+					status: status,
+					from: segFrom,
+					to: segTo,
+					block: block,
+					blockPos: blockPos,
+				})
+			}
 		})
-	}
+
+		return false
+	})
 
 	return segments
 }
 
-// split a modified segment into Removed, Added, and Unchanged
-// sub-segments based on inline diff marks.
-function subSegmentByDiffMarks(
-	doc: PMNode,
-	markTypes: { removed?: MarkType; added?: MarkType },
-	entry: PositionMapEntry,
-	selFrom: number,
-	selTo: number,
-): SelectionSegment[] {
-	const result: SelectionSegment[] = []
-	const uid = entry.uid ?? ""
-	let cursor = selFrom
+function textDiffStatus(
+	text: PMNode,
+	blockStatus: DiffStatus | null,
+): TextSegment["status"] {
+	const marks = text.marks.map((mark) => mark.type.name)
 
-	doc.nodesBetween(selFrom, selTo, (node, pos) => {
-		if (!node.isText) {
-			return true
-		}
-
-		const nodeEnd = pos + node.nodeSize
-		const overlapFrom = Math.max(selFrom, pos)
-		const overlapTo = Math.min(selTo, nodeEnd)
-
-		if (overlapFrom >= overlapTo) {
-			return false
-		}
-
-		let status: DiffStatus
-
-		if (node.marks.some((m) => m.type === markTypes.removed)) {
-			status = DiffStatus.Removed
-		} else if (node.marks.some((m) => m.type === markTypes.added)) {
-			status = DiffStatus.Added
-		} else {
-			status = DiffStatus.Unchanged
-		}
-
-		// emit a segment for any gap before this text node
-		if (cursor < overlapFrom) {
-			result.push({
-				status: DiffStatus.Modified,
-				nodeUid: uid,
-				from: cursor,
-				to: overlapFrom,
-				fromOffset: cursor - entry.startPos,
-				toOffset: overlapFrom - entry.startPos,
-			})
-		}
-
-		result.push({
-			status,
-			nodeUid: uid,
-			from: overlapFrom,
-			to: overlapTo,
-			fromOffset: overlapFrom - entry.startPos,
-			toOffset: overlapTo - entry.startPos,
-		})
-
-		cursor = overlapTo
-		return false
-	})
-
-	// trailing segment after the last text node
-	if (cursor < selTo) {
-		result.push({
-			status: DiffStatus.Modified,
-			nodeUid: uid,
-			from: cursor,
-			to: selTo,
-			fromOffset: cursor - entry.startPos,
-			toOffset: selTo - entry.startPos,
-		})
+	if (
+		blockStatus === DiffStatus.Removed ||
+		marks.includes(DIFF_TEXT_REMOVED_MARK_NAME)
+	) {
+		return DiffStatus.Removed
 	}
 
-	return result
+	if (
+		blockStatus === DiffStatus.Added ||
+		marks.includes(DIFF_TEXT_ADDED_MARK_NAME)
+	) {
+		return DiffStatus.Added
+	}
+
+	return DiffStatus.Unchanged
+}
+
+// the status of the block at the position, or of its nearest ancestor that
+// has one
+function nearestDiffStatus(doc: PMNode, pos: number): DiffStatus | null {
+	const $inside = doc.resolve(pos + 1)
+
+	for (let depth = $inside.depth; depth > 0; depth--) {
+		const status = $inside.node(depth).attrs.diffStatus as DiffStatus | null
+		if (status) {
+			return status
+		}
+	}
+
+	return null
 }

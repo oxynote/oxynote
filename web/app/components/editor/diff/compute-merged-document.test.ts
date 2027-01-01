@@ -4,6 +4,11 @@ import { computeMergedDocument } from "./compute-merged-document"
 import { DiffStatus } from "./position-map"
 import { doc } from "../test-helpers"
 import { tableJSON } from "../blocks/table/test-helpers"
+import { DOCUMENT_PARTS, TEXT_PLACES } from "./test-helpers"
+import {
+	DIFF_TEXT_ADDED_MARK_NAME,
+	DIFF_TEXT_REMOVED_MARK_NAME,
+} from "~/components/editor/mark-names"
 
 function paragraph(text: string, uid?: string): JSONContent {
 	return {
@@ -325,6 +330,87 @@ describe("computeMergedDocument", () => {
 		})
 	})
 
+	// the merged document holds both sides of every change: without the
+	// additions it reads as the original, and without the removals as the
+	// draft
+	describe("when only one part of the document changes", () => {
+		it.for(TEXT_PLACES)(
+			"shows both sides of changed words in $name",
+			({ build }, { expect }) => {
+				const original = doc(...build("keep old tail"))
+				const modified = doc(...build("keep new tail"))
+				const merged = computeMergedDocument(original, modified).doc
+
+				expect(lines(merged, DiffStatus.Added)).toEqual(lines(original))
+				expect(lines(merged, DiffStatus.Removed)).toEqual(lines(modified))
+				expect(changedText(merged, DiffStatus.Removed)).toBe("old")
+				expect(changedText(merged, DiffStatus.Added)).toBe("new")
+			},
+		)
+
+		it.for(DOCUMENT_PARTS)(
+			"shows that $name was removed",
+			({ build, text }, { expect }) => {
+				const original = doc(paragraph("intro", "i"), ...build(true))
+				const modified = doc(paragraph("intro", "i"), ...build(false))
+				const merged = computeMergedDocument(original, modified).doc
+
+				expect(lines(merged, DiffStatus.Added)).toEqual(lines(original))
+				expect(lines(merged, DiffStatus.Removed)).toEqual(lines(modified))
+				expect(changedText(merged, DiffStatus.Removed)).toContain(text ?? "")
+				expect(changedText(merged, DiffStatus.Added)).toBe("")
+			},
+		)
+
+		it.for(DOCUMENT_PARTS)(
+			"shows that $name was added",
+			({ build, text }, { expect }) => {
+				const original = doc(paragraph("intro", "i"), ...build(false))
+				const modified = doc(paragraph("intro", "i"), ...build(true))
+				const merged = computeMergedDocument(original, modified).doc
+
+				expect(lines(merged, DiffStatus.Added)).toEqual(lines(original))
+				expect(lines(merged, DiffStatus.Removed)).toEqual(lines(modified))
+				expect(changedText(merged, DiffStatus.Added)).toContain(text ?? "")
+				expect(changedText(merged, DiffStatus.Removed)).toBe("")
+			},
+		)
+	})
+
+	it("drops the original's own comments from what the draft removed", () => {
+		const original = doc(paragraph("kept", "u1"), {
+			type: "blockquote",
+			attrs: { uid: "u2", nodeCommentId: "main-block" },
+			content: [
+				{
+					type: "paragraph",
+					attrs: { uid: "u3", nodeCommentId: "main-line" },
+					content: [
+						{
+							type: "text",
+							text: "gone",
+							marks: [
+								{ type: "bold" },
+								{ type: "comment", attrs: { commentId: "main-text" } },
+							],
+						},
+					],
+				},
+			],
+		})
+		const removed = computeMergedDocument(
+			original,
+			doc(paragraph("kept", "u1")),
+		).doc.content?.[1]
+
+		expect(removed?.attrs?.diffStatus).toBe(DiffStatus.Removed)
+		expect(removed?.attrs?.nodeCommentId).toBeNull()
+		expect(removed?.content?.[0]?.attrs?.nodeCommentId).toBeNull()
+		expect(removed?.content?.[0]?.content?.[0]?.marks).toEqual([
+			{ type: "bold" },
+		])
+	})
+
 	it("produces the golden merged document for a mixed change set", ({
 		expect,
 	}) => {
@@ -372,4 +458,64 @@ function gridShape(grid: JSONContent | undefined): [unknown, unknown][] {
 		child.attrs?.diffStatus,
 		child.attrs?.uid,
 	])
+}
+
+// the change a piece of the merged document carries, either as an inline
+// mark or from the nearest block with a status of its own
+function statusOf(node: JSONContent, inherited: unknown): unknown {
+	const marks = (node.marks ?? []).map((mark) => mark.type)
+	if (marks.includes(DIFF_TEXT_REMOVED_MARK_NAME)) {
+		return DiffStatus.Removed
+	}
+
+	if (marks.includes(DIFF_TEXT_ADDED_MARK_NAME)) {
+		return DiffStatus.Added
+	}
+
+	return node.attrs?.diffStatus ?? inherited
+}
+
+// one entry for each block that holds text or nothing at all, with the
+// blocks around it. What carries the given status is left out.
+function lines(
+	node: JSONContent,
+	without?: DiffStatus,
+	inherited?: unknown,
+	parents: string[] = [],
+): string[] {
+	const status = statusOf(node, inherited)
+	const path = [...parents, node.type ?? ""]
+	if (without !== undefined && status === without) {
+		return []
+	}
+
+	const children = node.content ?? []
+	if (children.some((child) => child.type !== "text")) {
+		return children.flatMap((child) => lines(child, without, status, path))
+	}
+
+	const text = children
+		.filter(
+			(child) => without === undefined || statusOf(child, status) !== without,
+		)
+		.map((child) => child.text)
+		.join("")
+
+	return [`${path.join(" > ")}: ${text}`]
+}
+
+// all the text that carries the given status
+function changedText(
+	node: JSONContent,
+	status: DiffStatus,
+	inherited?: unknown,
+): string {
+	const own = statusOf(node, inherited)
+	if (node.type === "text") {
+		return own === status ? (node.text ?? "") : ""
+	}
+
+	return (node.content ?? [])
+		.map((child) => changedText(child, status, own))
+		.join("")
 }

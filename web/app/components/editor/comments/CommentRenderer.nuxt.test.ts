@@ -194,7 +194,9 @@ async function mountDiffRenderer(content: Editor, diff: Editor) {
 			diffContext: {
 				diffEditor: diff,
 				positionMap: addedBlockMap(diff),
-				suppressNextRecompute: () => undefined,
+				writeWithoutRecompute: (write: () => void) => {
+					write()
+				},
 			},
 		},
 	})
@@ -919,6 +921,21 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect
 			.soft(wrapper.findAll("[data-slot='dropdown-menu-trigger']"))
 			.toHaveLength(1)
+	})
+
+	it("keeps the edit going when an earlier reply is deleted", async ({
+		expect,
+	}) => {
+		const earlier = { ...myReply(), id: makeXid("early") }
+		const wrapper = await openThread([earlier, myReply()])
+		await startEditing(wrapper, 2)
+		editField(wrapper).commands.setContent(commentBody("changed"))
+
+		seedComments([serverComment({ replies: [myReply()] })])
+		await flushPromises()
+
+		expect(editField(wrapper).getText()).toBe("changed")
+		expect(wrapper.find(".z-popover").text()).toContain("changed")
 	})
 
 	it("hides every comment's menu while a comment is being edited", async ({

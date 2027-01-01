@@ -106,6 +106,9 @@ skips it.
   directory. Attributes that count as one change, count per list item or
   are never set by a user are declared in
   [diff/change-count.ts](app/components/editor/diff/change-count.ts).
+  A new node also gets a row in
+  [diff/test-helpers.ts](app/components/editor/diff/test-helpers.ts), which
+  runs it through every diff and diff comment test.
 - **Routing**: one dynamic page,
   `app/pages/[[organizationSlug]]/[[documentSlug]].vue`;
   [app/middleware/01.redirect.global.ts](app/middleware/01.redirect.global.ts)

@@ -4,8 +4,7 @@ import {
 	buildPositionMap,
 	buildPositionMapFromDoc,
 	DiffStatus,
-	segmentSelectionByDiffStatus,
-	type PositionMap,
+	segmentTextByDiffStatus,
 } from "./position-map"
 import { doc, paragraph } from "../test-helpers"
 
@@ -24,9 +23,15 @@ const schema = new Schema({
 				uid: { default: null },
 			},
 		},
+		wrapper: {
+			group: "block",
+			content: "block+",
+			attrs: { diffStatus: { default: null } },
+		},
 		text: { group: "inline" },
 	},
 	marks: {
+		bold: {},
 		diffTextAdded: {},
 		diffTextRemoved: {},
 	},
@@ -37,6 +42,13 @@ function pmParagraph(
 	...content: PMNode[]
 ): PMNode {
 	return schema.nodes.paragraph.create(attrs, content)
+}
+
+function pmWrapper(
+	attrs: Record<string, unknown> | null,
+	...content: PMNode[]
+): PMNode {
+	return schema.nodes.wrapper.create(attrs, content)
 }
 
 function pmDoc(...content: PMNode[]): PMNode {
@@ -216,174 +228,119 @@ describe("buildPositionMapFromDoc", () => {
 	})
 })
 
-describe("segmentSelectionByDiffStatus", () => {
-	// three adjacent blocks: [0, 4), [4, 6), [6, 12)
-	const map: PositionMap = [
-		{
-			source: "modified",
-			blockIndex: 0,
-			startPos: 0,
-			nodeSize: 4,
-			diffStatus: DiffStatus.Unchanged,
-			uid: "a",
-		},
-		{
-			source: "modified",
-			blockIndex: 1,
-			startPos: 4,
-			nodeSize: 2,
-			diffStatus: DiffStatus.Added,
-			uid: "b",
-		},
-		{
-			source: "original",
-			blockIndex: 1,
-			startPos: 6,
-			nodeSize: 6,
-			diffStatus: DiffStatus.Removed,
-			uid: "c",
-		},
-	]
+describe("segmentTextByDiffStatus", () => {
+	const removedMark = schema.marks.diffTextRemoved.create()
+	const addedMark = schema.marks.diffTextAdded.create()
 
-	it("splits a selection spanning several blocks into one segment each", () => {
-		expect(segmentSelectionByDiffStatus(map, 2, 8)).toEqual([
+	it("splits a modified block at its inline diff marks", () => {
+		const document = pmDoc(
+			pmParagraph(
+				{ diffStatus: DiffStatus.Modified },
+				schema.text("keep"),
+				schema.text("old", [removedMark]),
+				schema.text("new", [addedMark]),
+			),
+		)
+
+		expect(shape(document)).toEqual([
+			[DiffStatus.Unchanged, "keep"],
+			[DiffStatus.Removed, "old"],
+			[DiffStatus.Added, "new"],
+		])
+	})
+
+	it("reads the marks of a block inside a wrapper without a status", () => {
+		const document = pmDoc(
+			pmWrapper(
+				null,
+				pmWrapper(
+					{ diffStatus: DiffStatus.Modified },
+					pmParagraph(
+						{ diffStatus: DiffStatus.Modified },
+						schema.text("keep"),
+						schema.text("old", [removedMark]),
+					),
+				),
+			),
+		)
+
+		expect(shape(document)).toEqual([
+			[DiffStatus.Unchanged, "keep"],
+			[DiffStatus.Removed, "old"],
+		])
+	})
+
+	it.for([DiffStatus.Removed, DiffStatus.Added])(
+		"gives the text of a nested %s block the status of that block",
+		(status, { expect }) => {
+			const document = pmDoc(
+				pmWrapper(
+					{ diffStatus: DiffStatus.Modified },
+					pmParagraph(
+						{ diffStatus: DiffStatus.Unchanged },
+						schema.text("kept"),
+					),
+					pmWrapper(
+						{ diffStatus: status },
+						pmParagraph(null, schema.text("part")),
+					),
+				),
+			)
+
+			expect(shape(document)).toEqual([
+				[DiffStatus.Unchanged, "kept"],
+				[status, "part"],
+			])
+		},
+	)
+
+	it("joins text that only a formatting mark splits", () => {
+		const document = pmDoc(
+			pmParagraph(
+				{ diffStatus: DiffStatus.Removed },
+				schema.text("plain "),
+				schema.text("bold", [schema.marks.bold.create()]),
+			),
+		)
+
+		expect(shape(document)).toEqual([[DiffStatus.Removed, "plain bold"]])
+	})
+
+	it("cuts the segments to the range and names their block", () => {
+		// the paragraphs open at 0 and 7
+		const document = pmDoc(
+			pmParagraph(null, schema.text("first")),
+			pmParagraph(null, schema.text("second")),
+		)
+
+		expect(segmentTextByDiffStatus(document, 3, 11)).toEqual([
 			{
 				status: DiffStatus.Unchanged,
-				nodeUid: "a",
-				from: 2,
-				to: 4,
-				fromOffset: 2,
-				toOffset: 4,
-			},
-			{
-				status: DiffStatus.Added,
-				nodeUid: "b",
-				from: 4,
+				from: 3,
 				to: 6,
-				fromOffset: 0,
-				toOffset: 2,
-			},
-			{
-				status: DiffStatus.Removed,
-				nodeUid: "c",
-				from: 6,
-				to: 8,
-				fromOffset: 0,
-				toOffset: 2,
-			},
-		])
-	})
-
-	it("clamps a segment to the block it falls inside", () => {
-		expect(segmentSelectionByDiffStatus(map, 5, 6)).toEqual([
-			{
-				status: DiffStatus.Added,
-				nodeUid: "b",
-				from: 5,
-				to: 6,
-				fromOffset: 1,
-				toOffset: 2,
-			},
-		])
-	})
-
-	it("returns no segments for a selection beyond the mapped range", () => {
-		expect(segmentSelectionByDiffStatus(map, 12, 20)).toEqual([])
-	})
-
-	it("returns no segments for an empty selection", () => {
-		expect(segmentSelectionByDiffStatus(map, 4, 4)).toEqual([])
-	})
-
-	it("treats a modified entry as a single segment without a document", () => {
-		const modifiedMap: PositionMap = [
-			{
-				source: "modified",
-				blockIndex: 0,
-				startPos: 0,
-				nodeSize: 6,
-				diffStatus: DiffStatus.Modified,
-				uid: "m1",
-			},
-		]
-
-		expect(segmentSelectionByDiffStatus(modifiedMap, 1, 5)).toEqual([
-			{
-				status: DiffStatus.Modified,
-				nodeUid: "m1",
-				from: 1,
-				to: 5,
-				fromOffset: 1,
-				toOffset: 5,
-			},
-		])
-	})
-
-	it("splits a modified block into sub-segments by inline diff marks", () => {
-		// paragraph layout: open token at 0, "keep" [1,5), removed "old"
-		// [5,8), added "new" [8,11), close token at 11
-		const para = pmParagraph(
-			{ diffStatus: DiffStatus.Modified, modifiedIndex: 0, uid: "m1" },
-			schema.text("keep"),
-			schema.text("old", [schema.marks.diffTextRemoved.create()]),
-			schema.text("new", [schema.marks.diffTextAdded.create()]),
-		)
-		const document = pmDoc(para)
-		const docMap = buildPositionMapFromDoc(document)
-		const segments = segmentSelectionByDiffStatus(
-			docMap,
-			0,
-			para.nodeSize,
-			document,
-			{
-				removed: schema.marks.diffTextRemoved,
-				added: schema.marks.diffTextAdded,
-			},
-		)
-
-		expect(segments).toEqual([
-			// gap before the first text node (the paragraph's open token)
-			{
-				status: DiffStatus.Modified,
-				nodeUid: "m1",
-				from: 0,
-				to: 1,
-				fromOffset: 0,
-				toOffset: 1,
+				block: document.child(0),
+				blockPos: 0,
 			},
 			{
 				status: DiffStatus.Unchanged,
-				nodeUid: "m1",
-				from: 1,
-				to: 5,
-				fromOffset: 1,
-				toOffset: 5,
-			},
-			{
-				status: DiffStatus.Removed,
-				nodeUid: "m1",
-				from: 5,
-				to: 8,
-				fromOffset: 5,
-				toOffset: 8,
-			},
-			{
-				status: DiffStatus.Added,
-				nodeUid: "m1",
 				from: 8,
 				to: 11,
-				fromOffset: 8,
-				toOffset: 11,
-			},
-			// trailing gap after the last text node (the close token)
-			{
-				status: DiffStatus.Modified,
-				nodeUid: "m1",
-				from: 11,
-				to: 12,
-				fromOffset: 11,
-				toOffset: 12,
+				block: document.child(1),
+				blockPos: 7,
 			},
 		])
 	})
+
+	it("returns no segments for a range without text", () => {
+		const document = pmDoc(pmParagraph(null), pmParagraph(null))
+
+		expect(segmentTextByDiffStatus(document, 0, 4)).toEqual([])
+	})
 })
+
+// the status and text of every segment of a whole document
+function shape(document: PMNode): [DiffStatus, string][] {
+	return segmentTextByDiffStatus(document, 0, document.content.size).map(
+		({ status, from, to }) => [status, document.textBetween(from, to)],
+	)
+}

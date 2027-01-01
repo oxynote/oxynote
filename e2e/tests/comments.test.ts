@@ -201,6 +201,65 @@ test.describe("comments", () => {
 		await expect(commentPopover(page).getByText("Seconded")).toBeVisible()
 	})
 
+	test("grows the thread evenly as replies are added", async ({
+		page,
+		request,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		await contentEditor(page).click()
+		await page.keyboard.type("Worth a discussion")
+		await addComment(page, "First")
+		const popover = commentPopover(page)
+		const heights = await popover.evaluateHandle((elem) => {
+			const seen: number[] = []
+			new ResizeObserver(() => {
+				seen.push(elem.getBoundingClientRect().height)
+			}).observe(elem)
+
+			return seen
+		})
+
+		for (const text of ["Second", "Third", "Fourth"]) {
+			const saved = page.waitForResponse(
+				(res) =>
+					res.request().method() === "GET" && res.url().includes("/comments?"),
+			)
+			await commentComposer(page).click()
+			await page.keyboard.type(text)
+			await popover
+				.getByRole("button", {
+					name: t("editor.comment-thread.reply-button"),
+					exact: true,
+				})
+				.click()
+			await saved
+			await expect(popover.getByText(text, { exact: true })).toBeVisible()
+		}
+
+		// each comment starts where the one above it ends
+		const gaps = () =>
+			popover
+				.locator(".vue-recycle-scroller__item-view")
+				.evaluateAll((elems) => {
+					const boxes = elems
+						.map((elem) => elem.getBoundingClientRect())
+						// the scroller keeps unused rows far above the page
+						.filter((box) => box.bottom > 0)
+						.sort((a, b) => a.top - b.top)
+
+					return boxes
+						.slice(1)
+						.map((box, i) => Math.round(box.top - (boxes[i]?.bottom ?? 0)))
+				})
+		await expect.poll(gaps).toEqual([0, 0, 0])
+
+		// the thread never shrinks on the way
+		const seen = await heights.jsonValue()
+		expect(seen.length).toBeGreaterThan(3)
+		expect(seen).toEqual([...seen].sort((a, b) => a - b))
+	})
+
 	test("removes the highlight when a comment is resolved", async ({
 		page,
 		request,

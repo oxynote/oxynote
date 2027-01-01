@@ -23,10 +23,11 @@ import LinkBubbleMenu from "../link/LinkBubbleMenu.vue"
 import { defaultContentPlaceholder } from "../placeholder"
 import { CodeBlockInputRule } from "../input-utils"
 import {
+	deletedTextAnchors,
 	findCommentMarkAtPos,
 	findCommentMarkById,
-	mergedOffsetToOriginalOffset,
 	reinjectDeletedContentMarks,
+	removeDeletedContentMarks,
 	type CommentAttrs,
 } from "./comment-mark"
 import { isChangeOrigin } from "@tiptap/extension-collaboration"
@@ -38,14 +39,10 @@ import {
 	reinjectDeletedContentNodeComments,
 	type NodeCommentMatch,
 } from "./node-comment-extension"
-import {
-	COMMENT_MARK_NAME,
-	DIFF_TEXT_ADDED_MARK_NAME,
-	DIFF_TEXT_REMOVED_MARK_NAME,
-} from "../mark-names"
+import { COMMENT_MARK_NAME, DIFF_TEXT_REMOVED_MARK_NAME } from "../mark-names"
 import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
-import { DiffStatus, segmentSelectionByDiffStatus } from "../diff/position-map"
-import type { PositionMap } from "../diff/position-map"
+import { DiffStatus, segmentTextByDiffStatus } from "../diff/position-map"
+import type { PositionMap, TextSegment } from "../diff/position-map"
 import type {
 	DocumentCommentAnchor,
 	DocumentCommentDiffDeletionContext,
@@ -57,6 +54,9 @@ type DynamicScrollerType = ComponentPublicInstance & {
 }
 
 const NOW_TIME_LABEL_THRESHOLD_MS = 1000 * 60 // 1 minute
+// the height of a comment with one line of text, in pixels. The scroller
+// uses it until it has measured the comment.
+const MIN_COMMENT_HEIGHT = 59
 const LEFT_NODE_COMMENT_OFFSET = -6
 const TOP_NODE_COMMENT_OFFSET_SIDE_TOP = -16
 const TOP_NODE_COMMENT_OFFSET_SIDE_BOTTOM = 4
@@ -88,7 +88,7 @@ const props = defineProps<{
 	diffContext?: {
 		diffEditor: Editor
 		positionMap: PositionMap
-		suppressNextRecompute: () => void
+		writeWithoutRecompute: (write: () => void) => void
 	}
 }>()
 defineExpose({
@@ -183,7 +183,11 @@ const recentlyClosedNodeCommentIds = ref<string[]>([]) // needed to prevent imme
 // is in flight. the optimistic insert (nanoid) would otherwise
 // overwrite the pending marks before updateNewSelectedCommentId
 // can replace them with the real server ID.
-let savingDiffComment = false
+const savingDiffComment = ref(false)
+// the text a new comment covers. It is taken when the comment starts,
+// because a rebuild of the diff drops the mark of an unsaved comment from
+// removed content.
+let newCommentSegments: TextSegment[] = []
 const savedContentEditorSelection = ref<{ from: number; to: number } | null>(
 	null,
 )
@@ -224,6 +228,9 @@ const loadedCommentReplies = computed(() => {
 const loadedCommentThread = computed<
 	{
 		id: string
+		// the scroller's key. A new reply's id changes once it is saved, and
+		// the scroller would draw a comment with another key from scratch.
+		position: number
 		author: {
 			// null for an author who is no longer a member
 			id: string | null
@@ -256,6 +263,7 @@ const loadedCommentThread = computed<
 	const res = [
 		{
 			id: loadedComment.value.id,
+			position: 0,
 			author: {
 				id: origAuthor?.userId ?? null,
 				name: origAuthor?.user.name || t("general.deleted-user"),
@@ -276,10 +284,11 @@ const loadedCommentThread = computed<
 		.sort((a, b) => {
 			return compareAsc(new Date(a.createdAt), new Date(b.createdAt))
 		})
-		.forEach((reply) => {
+		.forEach((reply, index) => {
 			const replyAuthor = orgMembers.find((m) => m.userId === reply.userId)
 			res.push({
 				id: reply.id,
+				position: index + 1,
 				author: {
 					id: replyAuthor?.userId ?? null,
 					name: replyAuthor?.user.name || t("general.deleted-user"),
@@ -446,14 +455,19 @@ watchDeep([fetchComments.state, fetchComments.isPending], () => {
 // recompute (position map updates) or when comments data arrives.
 // both are needed because the position map may already be set when
 // comments are still loading (page reload, re-entering diff mode).
+// the end of a save counts too, because nothing is drawn during one.
 watchImmediate(
-	[() => props.diffContext?.positionMap, () => fetchComments.state.value.data],
+	[
+		() => props.diffContext?.positionMap,
+		() => fetchComments.state.value.data,
+		savingDiffComment,
+	],
 	() => {
 		if (!props.diffContext) {
 			return
 		}
 
-		if (savingDiffComment) {
+		if (savingDiffComment.value) {
 			return
 		}
 
@@ -473,6 +487,37 @@ watchImmediate(
 			props.diffContext.positionMap,
 			comments,
 		)
+	},
+)
+
+// a teammate can resolve or delete a comment while the diff is open. The
+// draft holds no mark for removed content, so the diff has to drop the
+// highlight itself.
+watch(
+	() => fetchComments.state.value.data,
+	(comments, oldComments) => {
+		if (!props.diffContext || !comments || !oldComments) {
+			return
+		}
+
+		const { diffEditor } = props.diffContext
+		const ids = new Set(comments.map((comment) => comment.id))
+
+		for (const { id, diffDeletionContext } of oldComments) {
+			if (ids.has(id)) {
+				continue
+			}
+
+			if (diffDeletionContext?.textAnchors?.length) {
+				removeDeletedContentMarks(diffEditor, id)
+			} else if (diffDeletionContext) {
+				deleteCommentFromEditor(diffEditor, id, false, true)
+			}
+
+			if (selectedComment.value?.id === id) {
+				closePopover()
+			}
+		}
 	},
 )
 
@@ -789,6 +834,7 @@ async function addNewComment(pos: number | "text-selection") {
 
 	const pendingId = createPendingCommentId(userData.value.id)
 	activePendingId.value = pendingId
+	newCommentSegments = []
 
 	if (pos === "text-selection") {
 		if (isDiffMode.value) {
@@ -862,13 +908,10 @@ function updateNewSelectedCommentId(serverComment: DocumentComment) {
 				true,
 			)
 
-			const hasExistingContent =
-				!isRemovedDiffPosition(selectedComment.value.textComment.from) ||
-				!isRemovedDiffPosition(selectedComment.value.textComment.to)
-
-			if (hasExistingContent) {
-				props.diffContext.suppressNextRecompute()
-				props.contentEditor.commands.updateCommentMarkId(pendingId, newId)
+			if (findCommentMarkById(props.contentEditor.state, pendingId)) {
+				props.diffContext.writeWithoutRecompute(() => {
+					props.contentEditor.commands.updateCommentMarkId(pendingId, newId)
+				})
 			}
 		} else {
 			activeEditor.value.commands.updateCommentMarkId(pendingId, newId)
@@ -903,9 +946,10 @@ function updateNewSelectedCommentId(serverComment: DocumentComment) {
 				true,
 			)
 
-			if (!isRemovedDiffPosition(selectedComment.value.nodeComment.pos)) {
-				props.diffContext.suppressNextRecompute()
-				props.contentEditor.commands.updateNodeCommentId(pendingId, newId)
+			if (findNodeCommentById(props.contentEditor.state, pendingId)) {
+				props.diffContext.writeWithoutRecompute(() => {
+					props.contentEditor.commands.updateNodeCommentId(pendingId, newId)
+				})
 			}
 		} else {
 			activeEditor.value.commands.updateNodeCommentId(pendingId, newId)
@@ -925,119 +969,30 @@ function updateNewSelectedCommentId(serverComment: DocumentComment) {
 	}
 }
 
-// recompute the diff deletion context from the current editor state
-// and position map.
-function computeDiffDeletionContext():
-	DocumentCommentDiffDeletionContext | undefined {
-	if (!isDiffMode.value || !selectedComment.value || !props.diffContext) {
+// newDeletionContext tells where the new comment sits in removed content.
+// The draft may have lost the comment's content while it was written, so
+// the draft is checked when the comment is saved.
+function newDeletionContext(): DocumentCommentDiffDeletionContext | undefined {
+	const selected = selectedComment.value
+	if (!isDiffMode.value || !selected) {
 		return undefined
 	}
 
-	if (selectedComment.value.nodeComment) {
-		const pos = selectedComment.value.nodeComment.pos
-		if (isRemovedDiffPosition(pos)) {
-			return {}
-		}
-	} else if (selectedComment.value.textComment) {
-		const { from, to } = selectedComment.value.textComment
-
-		const diffState = props.diffContext.diffEditor.state
-
-		const segments = segmentSelectionByDiffStatus(
-			props.diffContext.positionMap,
-			from,
-			to,
-			diffState.doc,
-			{
-				removed: diffState.schema.marks[DIFF_TEXT_REMOVED_MARK_NAME],
-				added: diffState.schema.marks[DIFF_TEXT_ADDED_MARK_NAME],
-			},
-		)
-		const removedSegments = segments.filter(
-			(s) => s.status === DiffStatus.Removed,
-		)
-
-		if (removedSegments.length > 0) {
-			const diffDoc = diffState.doc
-
-			return {
-				textAnchors: removedSegments.flatMap((seg) => {
-					// resolve the actual node that carries the diff status.
-					// for top-level nodes this matches the position map entry;
-					// for nested nodes (inside unwrapped/transparent parents)
-					// this is the real textblock, not the top-level wrapper.
-					const $from = diffDoc.resolve(seg.from)
-					const $to = diffDoc.resolve(seg.to)
-
-					let diffNode: PMNode | null = null
-					let diffNodeStart = 0
-
-					for (let d = $from.depth; d >= 1; d--) {
-						const n = $from.node(d)
-						if (n.attrs.diffStatus) {
-							diffNode = n
-							diffNodeStart = $from.before(d)
-							break
-						}
-					}
-
-					if (!diffNode) {
-						return []
-					}
-
-					const uid = diffNode.attrs.uid as string | undefined
-					if (!uid) {
-						return []
-					}
-
-					const rawFrom = seg.from - diffNodeStart
-					const rawTo = $to.pos - diffNodeStart
-
-					if (diffNode.attrs.diffStatus === DiffStatus.Modified) {
-						// inline-expanded node: convert merged-doc offsets
-						// to original-text offsets for stability across
-						// diff recomputes.
-						// snap flags are set when there is a non-removed
-						// segment on the corresponding side — those carry
-						// source-editor marks that the reinjected textAnchor
-						// mark needs to stay continuous with.
-						const snapFrom = segments.some(
-							(s) =>
-								s.nodeUid === seg.nodeUid &&
-								s.status !== DiffStatus.Removed &&
-								s.to <= seg.from,
-						)
-						const snapTo = segments.some(
-							(s) =>
-								s.nodeUid === seg.nodeUid &&
-								s.status !== DiffStatus.Removed &&
-								s.from >= seg.to,
-						)
-
-						return [
-							{
-								nodeUid: uid,
-								fromOffset: mergedOffsetToOriginalOffset(diffNode, rawFrom),
-								toOffset: mergedOffsetToOriginalOffset(diffNode, rawTo),
-								...(snapFrom ? { snapFrom: true } : {}),
-								...(snapTo ? { snapTo: true } : {}),
-							},
-						]
-					}
-
-					return [
-						{
-							nodeUid: uid,
-							fromOffset: rawFrom,
-							toOffset: rawTo,
-						},
-					]
-				}),
-			}
-		}
+	const draft = props.contentEditor.state
+	if (selected.nodeComment) {
+		return findNodeCommentById(draft, selected.id) ? undefined : {}
 	}
 
-	return undefined
+	const inDraft = !!findCommentMarkById(draft, selected.id)
+	const textAnchors = deletedTextAnchors(
+		newCommentSegments.map((segment) =>
+			!inDraft && segment.status === DiffStatus.Unchanged
+				? { ...segment, status: DiffStatus.Removed }
+				: segment,
+		),
+	)
+
+	return textAnchors.length > 0 ? { textAnchors } : undefined
 }
 
 async function saveComment() {
@@ -1058,8 +1013,7 @@ async function saveComment() {
 		getCommentAnchorBlockId() || loadedComment.value?.anchorBlockId || ""
 
 	try {
-		const diffDeletionContext = computeDiffDeletionContext()
-
+		const diffDeletionContext = newDeletionContext()
 		const req: DocumentCommentCreateRequest = {
 			content: content,
 			anchorBlockID: anchorBlockId,
@@ -1069,7 +1023,7 @@ async function saveComment() {
 		}
 
 		if (isDiffMode.value) {
-			savingDiffComment = true
+			savingDiffComment.value = true
 		}
 
 		const res = await commentAPI.createDocumentCommentByDocId.mutateAsync({
@@ -1083,7 +1037,7 @@ async function saveComment() {
 		showRequestErrorToast(err, t("editor.comment-thread.errors.create-failed"))
 		return
 	} finally {
-		savingDiffComment = false
+		savingDiffComment.value = false
 	}
 
 	resetEditor()
@@ -1731,19 +1685,12 @@ async function addNewDiffTextComment(pendingCommentId: string) {
 		return
 	}
 
-	const segments = segmentSelectionByDiffStatus(
-		props.diffContext.positionMap,
-		from,
-		to,
-		diffState.doc,
-		{
-			removed: diffState.schema.marks[DIFF_TEXT_REMOVED_MARK_NAME],
-			added: diffState.schema.marks[DIFF_TEXT_ADDED_MARK_NAME],
-		},
-	)
+	const segments = segmentTextByDiffStatus(diffState.doc, from, to)
 	if (segments.length === 0) {
 		return
 	}
+
+	newCommentSegments = segments
 
 	const existingSegments = segments.filter(
 		(s) => s.status !== DiffStatus.Removed,
@@ -1771,7 +1718,6 @@ async function addNewDiffTextComment(pendingCommentId: string) {
 		const sourceMarkType =
 			props.contentEditor.state.schema.marks[COMMENT_MARK_NAME]
 		if (sourceMarkType) {
-			props.diffContext.suppressNextRecompute()
 			const sourceTr = props.contentEditor.state.tr
 			for (const seg of existingSegments) {
 				const srcFrom = mapDiffPosToSourcePos(seg.from)
@@ -1783,14 +1729,13 @@ async function addNewDiffTextComment(pendingCommentId: string) {
 					sourceTr.addMark(srcFrom, srcTo, sourceMark)
 				}
 			}
-			props.contentEditor.view.dispatch(sourceTr)
+			props.diffContext.writeWithoutRecompute(() => {
+				props.contentEditor.view.dispatch(sourceTr)
+			})
 		}
 	}
 
-	await selectComment({
-		textComment: true,
-		pos: from,
-	})
+	await selectComment({ textComment: true, id: pendingCommentId })
 }
 
 /**
@@ -1877,13 +1822,14 @@ async function addNewDiffNodeComment(pos: number, pendingCommentId: string) {
 				const sourceNode = props.contentEditor.state.doc.nodeAt(sourcePos)
 
 				if (sourceNode) {
-					props.diffContext.suppressNextRecompute()
 					const sourceTr = props.contentEditor.state.tr
 					sourceTr.setNodeMarkup(sourcePos, undefined, {
 						...sourceNode.attrs,
 						nodeCommentId: pendingCommentId,
 					})
-					props.contentEditor.view.dispatch(sourceTr)
+					props.diffContext.writeWithoutRecompute(() => {
+						props.contentEditor.view.dispatch(sourceTr)
+					})
 				}
 			}
 		}
@@ -1974,8 +1920,8 @@ function submitShortcut(submit: () => Promise<void>) {
 					:key="selectedComment?.id"
 					ref="comment-scroller"
 					:items="loadedCommentThread"
-					:min-item-size="70"
-					key-field="id"
+					:min-item-size="MIN_COMMENT_HEIGHT"
+					key-field="position"
 					:class="
 						cn(
 							'flex w-full flex-1 flex-col overflow-y-auto p-2',
@@ -2135,21 +2081,19 @@ function submitShortcut(submit: () => Promise<void>) {
 											<div
 												:class="
 													cn(
-														'my-1 w-0.5 bg-border',
+														// the header is slightly taller than its avatar,
+														// so the rail reaches into it on both ends
+														'-my-0.25 w-0.5 bg-border',
 														index === loadedCommentThread.length - 1 &&
-															canComment &&
-															'mb-0',
+															!canComment &&
+															'mb-1',
 													)
 												"
 											/>
 											<CommentField
 												v-if="canComment && editTarget?.id === item.id"
 												:editor="editEditor"
-												:class="
-													index === loadedCommentThread.length - 1
-														? 'mb-3'
-														: 'mb-1'
-												"
+												class="mb-1"
 											>
 												<ShadcnUiButton
 													variant="ghost"
@@ -2182,10 +2126,9 @@ function submitShortcut(submit: () => Promise<void>) {
 												:content="item.content"
 												:class="
 													cn(
-														'mb-1 min-w-0 flex-1 border border-transparent',
-														index === loadedCommentThread.length - 1 &&
-															canComment &&
-															'mb-3',
+														// the text is drawn a frame late, so the row holds
+														// room for its first line from the start
+														'mb-1 min-h-[calc(1lh+0.625rem)] min-w-0 flex-1 border border-transparent text-2base',
 														FIELD_TEXT_PADDING,
 													)
 												"
@@ -2217,7 +2160,7 @@ function submitShortcut(submit: () => Promise<void>) {
 										</ShadcnUiButton>
 									</div>
 									<div class="ml-2.75 flex">
-										<div class="my-1 h-4 w-0.5 bg-border" />
+										<div class="-mb-0.25 h-6.25 w-0.5 bg-border" />
 									</div>
 								</template>
 							</div>
@@ -2235,7 +2178,7 @@ function submitShortcut(submit: () => Promise<void>) {
 								// the divider above the field goes at once, but the
 								// arrow fades out. So the arrow moves up by the
 								// divider's height and keeps its place.
-								canComment && !canScrollToBottom ? 'bottom-4.25' : 'bottom-2',
+								canComment && !canScrollToBottom ? 'bottom-2.25' : 'bottom-2',
 							)
 						"
 						@click="scrollToBottom"
@@ -2247,13 +2190,7 @@ function submitShortcut(submit: () => Promise<void>) {
 			<div
 				v-if="canComment"
 				ref="editor-container"
-				:class="
-					cn(
-						'flex w-full gap-1.5 p-2',
-						loadedCommentThread.length && 'pt-0',
-						canScrollToBottom && 'border-t pt-2',
-					)
-				"
+				:class="cn('flex w-full gap-1.5 p-2', canScrollToBottom && 'border-t')"
 			>
 				<template v-if="editor">
 					<LinkBubbleMenu
@@ -2269,7 +2206,15 @@ function submitShortcut(submit: () => Promise<void>) {
 						:container="popoverElem"
 					/>
 				</template>
-				<div class="shrink-0 pt-1">
+				<div class="flex shrink-0 flex-col items-center">
+					<div
+						:class="
+							cn(
+								'-mt-2 h-3 w-0.5',
+								loadedCommentThread.length && !canScrollToBottom && 'bg-border',
+							)
+						"
+					/>
 					<ShadcnUiAvatar class="size-6 border">
 						<ShadcnUiAvatarImage
 							v-if="userData.image"

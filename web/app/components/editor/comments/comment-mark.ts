@@ -9,8 +9,16 @@ import { fixUserSelectionAroundKeywordColor } from "../blocks/code-block/keyword
 import { pendingCommentBelongsToActiveUser } from "./utils"
 import { COMMENT_MARK_NAME, DIFF_TEXT_ADDED_MARK_NAME } from "../mark-names"
 import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
-import { DiffStatus, type PositionMap } from "../diff/position-map"
-import type { DocumentComment } from "~/utils/api/comment"
+import {
+	DiffStatus,
+	segmentTextByDiffStatus,
+	type PositionMap,
+	type TextSegment,
+} from "../diff/position-map"
+import type {
+	DocumentComment,
+	DocumentDiffDeletedContentTextAnchor,
+} from "~/utils/api/comment"
 import type { Node as PMNode } from "@tiptap/pm/model"
 
 export interface CommentAttrs {
@@ -553,7 +561,7 @@ export function deletePendingCommentMarks(
 				pendingCommentBelongsToActiveUser(id, activeUserId) &&
 				id !== excludeId
 			) {
-				tr.removeMark(pos, pos + node.nodeSize, mark.type)
+				tr.removeMark(pos, pos + node.nodeSize, mark)
 
 				if (!deletedIds.has(id)) {
 					deletedIds.add(id)
@@ -580,7 +588,7 @@ export function deletePendingCommentMarks(
 // removed text. added text does not exist in the original, so we
 // skip it when counting. this produces a stable offset that
 // survives diff recomputes.
-export function mergedOffsetToOriginalOffset(
+function mergedOffsetToOriginalOffset(
 	node: PMNode,
 	mergedOffset: number,
 ): number {
@@ -730,6 +738,44 @@ function findExistingCommentRanges(
 	return ranges
 }
 
+// deletedTextAnchors records where a comment sits in removed text. The diff
+// loses the comment's mark on every rebuild, and the anchors are used to
+// draw it again. Offsets count only the original text, so later edits to
+// the draft do not shift them.
+export function deletedTextAnchors(
+	segments: TextSegment[],
+): DocumentDiffDeletedContentTextAnchor[] {
+	return segments.flatMap((segment) => {
+		const { status, from, to, block, blockPos } = segment
+		const uid = block.attrs.uid as string | null
+		if (status !== DiffStatus.Removed || !uid) {
+			return []
+		}
+
+		// a comment can cover removed text and the text next to it. The snap
+		// flags tell the redraw to join the two parts, so no gap shows
+		// between them.
+		const neighbours = segments.filter(
+			(other) =>
+				other.blockPos === blockPos && other.status !== DiffStatus.Removed,
+		)
+
+		return [
+			{
+				nodeUid: uid,
+				fromOffset: mergedOffsetToOriginalOffset(block, from - blockPos),
+				toOffset: mergedOffsetToOriginalOffset(block, to - blockPos),
+				...(neighbours.some((other) => other.to <= from)
+					? { snapFrom: true }
+					: {}),
+				...(neighbours.some((other) => other.from >= to)
+					? { snapTo: true }
+					: {}),
+			},
+		]
+	})
+}
+
 // re-inject comment marks for deleted-content comments after a diff
 // recompute. the recompute replaces the entire doc, wiping marks that
 // only exist in the diff editor. this function reads saved comments
@@ -762,14 +808,19 @@ export function reinjectDeletedContentMarks(
 		{ startPos: number; nodeSize: number; node: PMNode }
 	>()
 
+	// only the outermost block of removed content carries the status, so the
+	// blocks inside it are found by their position
+	let removedEnd = 0
+
 	diffEditor.state.doc.descendants((node, pos) => {
 		const status = node.attrs.diffStatus as DiffStatus | undefined
 		const uid = node.attrs.uid as string | undefined
 
-		if (
-			uid &&
-			(status === DiffStatus.Removed || status === DiffStatus.Modified)
-		) {
+		if (status === DiffStatus.Removed) {
+			removedEnd = Math.max(removedEnd, pos + node.nodeSize)
+		}
+
+		if (uid && (pos < removedEnd || status === DiffStatus.Modified)) {
 			uidToEntry.set(uid, { startPos: pos, nodeSize: node.nodeSize, node })
 		}
 	})
@@ -903,5 +954,35 @@ export function reinjectDeletedContentMarks(
 	if (changed) {
 		tr.setMeta(DIFF_COMMENT_TX_META, true)
 		diffEditor.view.dispatch(tr)
+	}
+}
+
+// removeDeletedContentMarks takes a comment off the removed text only. The
+// kept and added text is marked in the draft, and the diff follows the draft.
+export function removeDeletedContentMarks(
+	diffEditor: Editor,
+	commentId: string,
+) {
+	const { state, view } = diffEditor
+	const markType = state.schema.marks[COMMENT_MARK_NAME]
+	if (!markType) {
+		return
+	}
+
+	const { tr } = state
+	const mark = markType.create({ commentId: commentId })
+	for (const segment of segmentTextByDiffStatus(
+		state.doc,
+		0,
+		state.doc.content.size,
+	)) {
+		if (segment.status === DiffStatus.Removed) {
+			tr.removeMark(segment.from, segment.to, mark)
+		}
+	}
+
+	if (tr.docChanged) {
+		tr.setMeta(DIFF_COMMENT_TX_META, true)
+		view.dispatch(tr)
 	}
 }
