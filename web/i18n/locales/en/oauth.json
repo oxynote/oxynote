@@ -3,21 +3,24 @@
 		"consent": {
 			"page-title": "Authorize Access",
 			"title": "Authorize {client}",
-			"description": "{client} is requesting access to your Oxynote documents.",
-			"scopes-title": "This application will be able to:",
-			"scopes": {
-				"documents-read": "Read and search your documents",
-				"documents-write": "Create, edit and delete your documents",
-				"data-sources-read": "Read and query your data sources",
-				"offline-access": "Stay connected without asking you to sign in again"
-			},
+			"description": "{client} is requesting access to your Oxynote workspace. Choose what it can do. You can change this later in settings.",
+			"stay-connected": "It will stay connected without asking you to sign in again.",
 			"redirect": "Access will be sent to {address}. Continue only if you recognize this address.",
 			"approve": "Authorize",
 			"deny": "Deny",
 			"errors": {
 				"invalid-request": "This authorization request is invalid or has expired",
-				"decision-failed": "Could not complete the authorization. Please try again"
-			}
+				"decision-failed": "Could not complete the authorization. Please try again",
+				"load-failed": {
+					"title": "Permissions couldn't be loaded",
+					"description": "Reload the page to try again"
+				},
+				"save-failed": {
+					"title": "Permissions couldn't be saved",
+					"description": "The application is authorized, but your choices were not saved. Please try again"
+				}
+			},
+			"retry": "Save and continue"
 		},
 		"error": {
 			"page-title": "Authorization Failed",

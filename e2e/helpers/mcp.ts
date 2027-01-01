@@ -5,11 +5,13 @@ import {
 	expect,
 	type APIRequestContext,
 	type APIResponse,
+	type Locator,
 	type Page,
 } from "@playwright/test"
 import { BASE_URL, MCP_REDIRECT_URL } from "./config"
 import { t } from "./i18n"
 import { visit } from "./page"
+import { openSettings, openSettingsPage } from "./settings"
 
 // the mcp surface of an instance, which is also the OAuth resource a token
 // is bound to.
@@ -83,13 +85,14 @@ export async function registerMCPClient(
 }
 
 // grantMCPClient has the signed-in user approve the client and returns the
-// tokens it gets.
+// tokens it gets. The user changes the permissions in choose.
 export async function grantMCPClient(
 	page: Page,
 	request: APIRequestContext,
 	clientId: string,
 	scope: string,
 	origin = BASE_URL,
+	choose?: () => Promise<void>,
 ): Promise<MCPTokens> {
 	const resource = mcpURL(origin)
 	const server = await authorizationServer(request, origin)
@@ -108,6 +111,7 @@ export async function grantMCPClient(
 	authorize.searchParams.set("resource", resource)
 
 	await visit(page, authorize.toString())
+	await choose?.()
 	await page.getByRole("button", { name: t("oauth.consent.approve") }).click()
 	await page.waitForURL(/[?&]code=/)
 
@@ -166,6 +170,61 @@ export async function connectMCPClient(
 	)
 
 	return client
+}
+
+// openMCPClientAction opens the settings and picks an action from the
+// client's options menu. It returns the action's dialog.
+export async function openMCPClientAction(
+	page: Page,
+	workspaceName: string,
+	action: "update" | "removal",
+): Promise<Locator> {
+	const settings = await openSettings(page, workspaceName)
+	await openSettingsPage(settings, t("settings.mcp.title"))
+	await mcpClientOptions(settings).click()
+	await page
+		.getByRole("menuitem", {
+			name: t(
+				action === "update"
+					? "settings.mcp.options.update"
+					: "settings.mcp.options.remove",
+			),
+		})
+		.click()
+
+	return page.getByRole("dialog", {
+		name: t(`settings.action-modals.mcp-client-${action}.title`),
+	})
+}
+
+// mcpClientOptions finds the options button of the only client, or of the
+// one with the given name.
+export function mcpClientOptions(settings: Locator, name = ""): Locator {
+	return settings.getByRole("button", {
+		name: t("settings.mcp.option-button-screen-reader-hint", { name }).trim(),
+	})
+}
+
+// setMCPAccess picks the access of one category, whose list must be open.
+export async function setMCPAccess(
+	page: Page,
+	category: string,
+	access: "off" | "read" | "write",
+): Promise<void> {
+	await page
+		.getByRole("combobox", {
+			name: t(`settings.mcp.permissions.categories.${category}`),
+		})
+		.click()
+	// "Read" is also the start of "Read and write"
+	await page
+		.getByRole("option")
+		.filter({
+			has: page.getByText(t(`settings.mcp.permissions.access.${access}`), {
+				exact: true,
+			}),
+		})
+		.click()
 }
 
 // documentResourceURI is how the mcp surface addresses one branch of a

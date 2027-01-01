@@ -20,6 +20,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/internal/mcp"
 	notificationCore "github.com/oxynote/oxynote/server/core/internal/notification"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
@@ -194,6 +195,12 @@ var _ DB = &DBMock{}
 //			FetchInheritingDocumentIDsFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
 //				panic("mock out the FetchInheritingDocumentIDs method")
 //			},
+//			FetchMCPClientFunc: func(ctx context.Context, userID string, clientID string) (*mcp.Client, error) {
+//				panic("mock out the FetchMCPClient method")
+//			},
+//			FetchMCPClientsFunc: func(ctx context.Context, userID string) ([]mcp.Client, error) {
+//				panic("mock out the FetchMCPClients method")
+//			},
 //			FetchManyNotificationsFunc: func(ctx context.Context, organizationID string, userID string, qr httpserver.Query) ([]*notificationCore.Notification, uint64, error) {
 //				panic("mock out the FetchManyNotifications method")
 //			},
@@ -281,6 +288,9 @@ var _ DB = &DBMock{}
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
+//			MarkMCPClientUsedFunc: func(ctx context.Context, userID string, clientID string, usedAt time.Time) error {
+//				panic("mock out the MarkMCPClientUsed method")
+//			},
 //			MarkReadByNotificationsIDsFunc: func(ctx context.Context, organizationID string, userID string, ids []xid.ID) error {
 //				panic("mock out the MarkReadByNotificationsIDs method")
 //			},
@@ -346,6 +356,9 @@ var _ DB = &DBMock{}
 //			},
 //			UpdateGithubInstallationOrganizationIDFunc: func(ctx context.Context, installationID int64, organizationID string) error {
 //				panic("mock out the UpdateGithubInstallationOrganizationID method")
+//			},
+//			UpdateMCPClientFunc: func(ctx context.Context, userID string, c mcp.Client) error {
+//				panic("mock out the UpdateMCPClient method")
 //			},
 //			UpdateOrganizationLogoFunc: func(ctx context.Context, organizationID string, logo string) error {
 //				panic("mock out the UpdateOrganizationLogo method")
@@ -531,6 +544,12 @@ type DBMock struct {
 	// FetchInheritingDocumentIDsFunc mocks the FetchInheritingDocumentIDs method.
 	FetchInheritingDocumentIDsFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
+	// FetchMCPClientFunc mocks the FetchMCPClient method.
+	FetchMCPClientFunc func(ctx context.Context, userID string, clientID string) (*mcp.Client, error)
+
+	// FetchMCPClientsFunc mocks the FetchMCPClients method.
+	FetchMCPClientsFunc func(ctx context.Context, userID string) ([]mcp.Client, error)
+
 	// FetchManyNotificationsFunc mocks the FetchManyNotifications method.
 	FetchManyNotificationsFunc func(ctx context.Context, organizationID string, userID string, qr httpserver.Query) ([]*notificationCore.Notification, uint64, error)
 
@@ -618,6 +637,9 @@ type DBMock struct {
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
 
+	// MarkMCPClientUsedFunc mocks the MarkMCPClientUsed method.
+	MarkMCPClientUsedFunc func(ctx context.Context, userID string, clientID string, usedAt time.Time) error
+
 	// MarkReadByNotificationsIDsFunc mocks the MarkReadByNotificationsIDs method.
 	MarkReadByNotificationsIDsFunc func(ctx context.Context, organizationID string, userID string, ids []xid.ID) error
 
@@ -683,6 +705,9 @@ type DBMock struct {
 
 	// UpdateGithubInstallationOrganizationIDFunc mocks the UpdateGithubInstallationOrganizationID method.
 	UpdateGithubInstallationOrganizationIDFunc func(ctx context.Context, installationID int64, organizationID string) error
+
+	// UpdateMCPClientFunc mocks the UpdateMCPClient method.
+	UpdateMCPClientFunc func(ctx context.Context, userID string, c mcp.Client) error
 
 	// UpdateOrganizationLogoFunc mocks the UpdateOrganizationLogo method.
 	UpdateOrganizationLogoFunc func(ctx context.Context, organizationID string, logo string) error
@@ -1169,6 +1194,22 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchMCPClient holds details about calls to the FetchMCPClient method.
+		FetchMCPClient []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// ClientID is the clientID argument value.
+			ClientID string
+		}
+		// FetchMCPClients holds details about calls to the FetchMCPClients method.
+		FetchMCPClients []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+		}
 		// FetchManyNotifications holds details about calls to the FetchManyNotifications method.
 		FetchManyNotifications []struct {
 			// Ctx is the ctx argument value.
@@ -1410,6 +1451,17 @@ type DBMock struct {
 			// T is the t argument value.
 			T tag.Tag
 		}
+		// MarkMCPClientUsed holds details about calls to the MarkMCPClientUsed method.
+		MarkMCPClientUsed []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// ClientID is the clientID argument value.
+			ClientID string
+			// UsedAt is the usedAt argument value.
+			UsedAt time.Time
+		}
 		// MarkReadByNotificationsIDs holds details about calls to the MarkReadByNotificationsIDs method.
 		MarkReadByNotificationsIDs []struct {
 			// Ctx is the ctx argument value.
@@ -1622,6 +1674,15 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// UpdateMCPClient holds details about calls to the UpdateMCPClient method.
+		UpdateMCPClient []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// C is the c argument value.
+			C mcp.Client
+		}
 		// UpdateOrganizationLogo holds details about calls to the UpdateOrganizationLogo method.
 		UpdateOrganizationLogo []struct {
 			// Ctx is the ctx argument value.
@@ -1748,6 +1809,8 @@ type DBMock struct {
 	lockFetchGithubInstallationOrganizationID     sync.RWMutex
 	lockFetchGroupGrantedDocumentIDs              sync.RWMutex
 	lockFetchInheritingDocumentIDs                sync.RWMutex
+	lockFetchMCPClient                            sync.RWMutex
+	lockFetchMCPClients                           sync.RWMutex
 	lockFetchManyNotifications                    sync.RWMutex
 	lockFetchNotificationCount                    sync.RWMutex
 	lockFetchOrganizationMemberRole               sync.RWMutex
@@ -1777,6 +1840,7 @@ type DBMock struct {
 	lockInsertSlackMessage                        sync.RWMutex
 	lockInsertSlackUserLink                       sync.RWMutex
 	lockInsertTag                                 sync.RWMutex
+	lockMarkMCPClientUsed                         sync.RWMutex
 	lockMarkReadByNotificationsIDs                sync.RWMutex
 	lockMergeDocumentBranch                       sync.RWMutex
 	lockPersistDocumentBranch                     sync.RWMutex
@@ -1799,6 +1863,7 @@ type DBMock struct {
 	lockUpdateDocumentCommentStatus               sync.RWMutex
 	lockUpdateDocumentCommentsLostEdit            sync.RWMutex
 	lockUpdateGithubInstallationOrganizationID    sync.RWMutex
+	lockUpdateMCPClient                           sync.RWMutex
 	lockUpdateOrganizationLogo                    sync.RWMutex
 	lockUpdateSlackAppOrganizationID              sync.RWMutex
 	lockUpdateSlackUserLink                       sync.RWMutex
@@ -4034,6 +4099,90 @@ func (mock *DBMock) FetchInheritingDocumentIDsCalls() []struct {
 	return calls
 }
 
+// FetchMCPClient calls FetchMCPClientFunc.
+func (mock *DBMock) FetchMCPClient(ctx context.Context, userID string, clientID string) (*mcp.Client, error) {
+	callInfo := struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+	}{
+		Ctx:      ctx,
+		UserID:   userID,
+		ClientID: clientID,
+	}
+	mock.lockFetchMCPClient.Lock()
+	mock.calls.FetchMCPClient = append(mock.calls.FetchMCPClient, callInfo)
+	mock.lockFetchMCPClient.Unlock()
+	if mock.FetchMCPClientFunc == nil {
+		var (
+			clientOut *mcp.Client
+			errOut    error
+		)
+		return clientOut, errOut
+	}
+	return mock.FetchMCPClientFunc(ctx, userID, clientID)
+}
+
+// FetchMCPClientCalls gets all the calls that were made to FetchMCPClient.
+// Check the length with:
+//
+//	len(mockedDB.FetchMCPClientCalls())
+func (mock *DBMock) FetchMCPClientCalls() []struct {
+	Ctx      context.Context
+	UserID   string
+	ClientID string
+} {
+	var calls []struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+	}
+	mock.lockFetchMCPClient.RLock()
+	calls = mock.calls.FetchMCPClient
+	mock.lockFetchMCPClient.RUnlock()
+	return calls
+}
+
+// FetchMCPClients calls FetchMCPClientsFunc.
+func (mock *DBMock) FetchMCPClients(ctx context.Context, userID string) ([]mcp.Client, error) {
+	callInfo := struct {
+		Ctx    context.Context
+		UserID string
+	}{
+		Ctx:    ctx,
+		UserID: userID,
+	}
+	mock.lockFetchMCPClients.Lock()
+	mock.calls.FetchMCPClients = append(mock.calls.FetchMCPClients, callInfo)
+	mock.lockFetchMCPClients.Unlock()
+	if mock.FetchMCPClientsFunc == nil {
+		var (
+			clientsOut []mcp.Client
+			errOut     error
+		)
+		return clientsOut, errOut
+	}
+	return mock.FetchMCPClientsFunc(ctx, userID)
+}
+
+// FetchMCPClientsCalls gets all the calls that were made to FetchMCPClients.
+// Check the length with:
+//
+//	len(mockedDB.FetchMCPClientsCalls())
+func (mock *DBMock) FetchMCPClientsCalls() []struct {
+	Ctx    context.Context
+	UserID string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		UserID string
+	}
+	mock.lockFetchMCPClients.RLock()
+	calls = mock.calls.FetchMCPClients
+	mock.lockFetchMCPClients.RUnlock()
+	return calls
+}
+
 // FetchManyNotifications calls FetchManyNotificationsFunc.
 func (mock *DBMock) FetchManyNotifications(ctx context.Context, organizationID string, userID string, qr httpserver.Query) ([]*notificationCore.Notification, uint64, error) {
 	callInfo := struct {
@@ -5260,6 +5409,53 @@ func (mock *DBMock) InsertTagCalls() []struct {
 	return calls
 }
 
+// MarkMCPClientUsed calls MarkMCPClientUsedFunc.
+func (mock *DBMock) MarkMCPClientUsed(ctx context.Context, userID string, clientID string, usedAt time.Time) error {
+	callInfo := struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+		UsedAt   time.Time
+	}{
+		Ctx:      ctx,
+		UserID:   userID,
+		ClientID: clientID,
+		UsedAt:   usedAt,
+	}
+	mock.lockMarkMCPClientUsed.Lock()
+	mock.calls.MarkMCPClientUsed = append(mock.calls.MarkMCPClientUsed, callInfo)
+	mock.lockMarkMCPClientUsed.Unlock()
+	if mock.MarkMCPClientUsedFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.MarkMCPClientUsedFunc(ctx, userID, clientID, usedAt)
+}
+
+// MarkMCPClientUsedCalls gets all the calls that were made to MarkMCPClientUsed.
+// Check the length with:
+//
+//	len(mockedDB.MarkMCPClientUsedCalls())
+func (mock *DBMock) MarkMCPClientUsedCalls() []struct {
+	Ctx      context.Context
+	UserID   string
+	ClientID string
+	UsedAt   time.Time
+} {
+	var calls []struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+		UsedAt   time.Time
+	}
+	mock.lockMarkMCPClientUsed.RLock()
+	calls = mock.calls.MarkMCPClientUsed
+	mock.lockMarkMCPClientUsed.RUnlock()
+	return calls
+}
+
 // MarkReadByNotificationsIDs calls MarkReadByNotificationsIDsFunc.
 func (mock *DBMock) MarkReadByNotificationsIDs(ctx context.Context, organizationID string, userID string, ids []xid.ID) error {
 	callInfo := struct {
@@ -6233,6 +6429,49 @@ func (mock *DBMock) UpdateGithubInstallationOrganizationIDCalls() []struct {
 	mock.lockUpdateGithubInstallationOrganizationID.RLock()
 	calls = mock.calls.UpdateGithubInstallationOrganizationID
 	mock.lockUpdateGithubInstallationOrganizationID.RUnlock()
+	return calls
+}
+
+// UpdateMCPClient calls UpdateMCPClientFunc.
+func (mock *DBMock) UpdateMCPClient(ctx context.Context, userID string, c mcp.Client) error {
+	callInfo := struct {
+		Ctx    context.Context
+		UserID string
+		C      mcp.Client
+	}{
+		Ctx:    ctx,
+		UserID: userID,
+		C:      c,
+	}
+	mock.lockUpdateMCPClient.Lock()
+	mock.calls.UpdateMCPClient = append(mock.calls.UpdateMCPClient, callInfo)
+	mock.lockUpdateMCPClient.Unlock()
+	if mock.UpdateMCPClientFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpdateMCPClientFunc(ctx, userID, c)
+}
+
+// UpdateMCPClientCalls gets all the calls that were made to UpdateMCPClient.
+// Check the length with:
+//
+//	len(mockedDB.UpdateMCPClientCalls())
+func (mock *DBMock) UpdateMCPClientCalls() []struct {
+	Ctx    context.Context
+	UserID string
+	C      mcp.Client
+} {
+	var calls []struct {
+		Ctx    context.Context
+		UserID string
+		C      mcp.Client
+	}
+	mock.lockUpdateMCPClient.RLock()
+	calls = mock.calls.UpdateMCPClient
+	mock.lockUpdateMCPClient.RUnlock()
 	return calls
 }
 

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"testing"
@@ -8,12 +9,13 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	mcpCore "github.com/oxynote/oxynote/server/core/internal/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// _readToolNames is every read tool the MCP surface serves to a token
-// holding only documents:read.
+// _readToolNames is every tool a client gets that may read everything but
+// data sources.
 var _readToolNames = []string{
 	"list_documents",
 	"get_document",
@@ -23,9 +25,8 @@ var _readToolNames = []string{
 	"search_documents",
 }
 
-// _writeToolNames is every write tool the MCP surface serves to a
-// token holding documents:write.
-var _writeToolNames = []string{
+// _documentWriteToolNames is every tool that write access to documents adds.
+var _documentWriteToolNames = []string{
 	"create_document",
 	"delete_document",
 	"update_document",
@@ -33,10 +34,18 @@ var _writeToolNames = []string{
 	"replace_blocks",
 	"delete_block",
 	"move_block",
+}
+
+// _tagWriteToolNames is every tool that write access to tags adds.
+var _tagWriteToolNames = []string{
 	"create_tag",
 	"update_tag",
 	"delete_tag",
 	"set_tag_assignment",
+}
+
+// _variableWriteToolNames is every tool that write access to variables adds.
+var _variableWriteToolNames = []string{
 	"create_variable_group",
 	"update_variable_group",
 	"delete_variable_group",
@@ -44,13 +53,16 @@ var _writeToolNames = []string{
 	"update_variable",
 	"delete_variable",
 	"set_variable_value",
+}
+
+// _hookWriteToolNames is every tool that write access to hooks adds.
+var _hookWriteToolNames = []string{
 	"create_hook",
 	"update_hook",
 	"delete_hook",
 }
 
-// _dataSourceToolNames is every data-source tool the MCP surface serves
-// to a token holding data-sources:read.
+// _dataSourceToolNames is every tool that read access to data sources adds.
 var _dataSourceToolNames = []string{
 	"list_data_sources",
 	"get_data_source_metadata",
@@ -64,21 +76,25 @@ var _dataSourceToolNames = []string{
 func Test_Handler_server(t *testing.T) {
 	t.Parallel()
 
+	// with returns the read permissions changed by fn.
+	with := func(fn func(*mcpCore.Permissions)) mcpCore.Permissions {
+		p := _readPermissions
+		fn(&p)
+
+		return p
+	}
+
 	cc := map[string]struct {
-		Scopes []string
-		Names  []string
-		Check  func(t *testing.T, defs map[string]map[string]any)
+		Permissions mcpCore.Permissions
+		Names       []string
+		Check       func(t *testing.T, defs map[string]map[string]any)
 	}{
-		"No scopes lists nothing": {
-			Scopes: []string{},
-			Names:  []string{},
-		},
 		// a listed tool reaches the wire as its own description: the
 		// tool's prose, the tool's argument schema, and the annotations a
 		// client gates calls on.
-		"Read scope lists the read tools": {
-			Scopes: []string{ScopeDocumentRead},
-			Names:  _readToolNames,
+		"Read lists the read tools": {
+			Permissions: _readPermissions,
+			Names:       _readToolNames,
 			Check: func(t *testing.T, defs map[string]map[string]any) {
 				t.Helper()
 
@@ -110,19 +126,36 @@ func Test_Handler_server(t *testing.T) {
 				assert.NotContains(t, schema, "required")
 			},
 		},
-		"Write scope lists the write tools": {
-			Scopes: []string{ScopeDocumentWrite},
-			Names:  _writeToolNames,
+		"Documents write adds the document write tools": {
+			Permissions: with(func(p *mcpCore.Permissions) { p.Documents = mcpCore.AccessWrite }),
+			Names:       slices.Concat(_readToolNames, _documentWriteToolNames),
 		},
-		"Both document scopes list every document and tag tool and no data-source tool": {
-			Scopes: []string{ScopeDocumentRead, ScopeDocumentWrite},
-			Names:  slices.Concat(_readToolNames, _writeToolNames),
+		"Tags write adds the tag write tools": {
+			Permissions: with(func(p *mcpCore.Permissions) {
+				p.Documents = mcpCore.AccessWrite
+				p.Tags = mcpCore.AccessWrite
+			}),
+			Names: slices.Concat(_readToolNames, _documentWriteToolNames, _tagWriteToolNames),
+		},
+		"Variables write adds the variable write tools": {
+			Permissions: with(func(p *mcpCore.Permissions) {
+				p.Documents = mcpCore.AccessWrite
+				p.Variables = mcpCore.AccessWrite
+			}),
+			Names: slices.Concat(_readToolNames, _documentWriteToolNames, _variableWriteToolNames),
+		},
+		"Hooks write adds the hook write tools": {
+			Permissions: with(func(p *mcpCore.Permissions) {
+				p.Documents = mcpCore.AccessWrite
+				p.Hooks = mcpCore.AccessWrite
+			}),
+			Names: slices.Concat(_readToolNames, _documentWriteToolNames, _hookWriteToolNames),
 		},
 		// a data-source tool reaches the wire as a read that reaches
 		// outside Oxynote.
-		"Data-source scope lists only the data-source tools": {
-			Scopes: []string{ScopeDataSourceRead},
-			Names:  _dataSourceToolNames,
+		"Data sources read adds the data-source tools": {
+			Permissions: with(func(p *mcpCore.Permissions) { p.DataSources = mcpCore.AccessRead }),
+			Names:       slices.Concat(_readToolNames, _dataSourceToolNames),
 			Check: func(t *testing.T, defs map[string]map[string]any) {
 				t.Helper()
 
@@ -145,13 +178,38 @@ func Test_Handler_server(t *testing.T) {
 				assert.Equal(t, true, ann["openWorldHint"])
 			},
 		},
-		"Every scope lists every tool": {
-			Scopes: []string{ScopeDocumentRead, ScopeDocumentWrite, ScopeDataSourceRead},
-			Names:  slices.Concat(_readToolNames, _writeToolNames, _dataSourceToolNames),
-		},
-		"Read and data-source scopes list both groups": {
-			Scopes: []string{ScopeDocumentRead, ScopeDataSourceRead},
-			Names:  slices.Concat(_readToolNames, _dataSourceToolNames),
+		"Full permissions list every tool": {
+			Permissions: mcpCore.Permissions{
+				Documents:   mcpCore.AccessWrite,
+				Tags:        mcpCore.AccessWrite,
+				Variables:   mcpCore.AccessWrite,
+				Hooks:       mcpCore.AccessWrite,
+				DataSources: mcpCore.AccessRead,
+			},
+			Names: slices.Concat(
+				_readToolNames,
+				_documentWriteToolNames,
+				_tagWriteToolNames,
+				_variableWriteToolNames,
+				_hookWriteToolNames,
+				_dataSourceToolNames,
+			),
+			// the web app lists the tools through the same constructor.
+			Check: func(t *testing.T, defs map[string]map[string]any) {
+				t.Helper()
+
+				var listed int
+
+				for _, e := range stubSet(&toolsMock.DB{}).Entries() {
+					if tl, ok := mcpCore.NewTool(e.Info); ok {
+						assert.Contains(t, defs, string(tl.Name))
+
+						listed++
+					}
+				}
+
+				assert.Len(t, defs, listed)
+			},
 		},
 	}
 
@@ -164,8 +222,12 @@ func Test_Handler_server(t *testing.T) {
 					return stubSet(&toolsMock.DB{})
 				},
 			}
-			db := &DBMock{}
-			hdl := prepHandler(t, stubSession(t, c.Scopes), man, db)
+			db := &DBMock{
+				FetchMCPClientFunc: func(context.Context, string, string) (*mcpCore.Client, error) {
+					return &mcpCore.Client{Permissions: c.Permissions}, nil
+				},
+			}
+			hdl := prepHandler(t, stubSession(), man, db)
 
 			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)
 			require.Equal(t, http.StatusOK, code)
@@ -196,12 +258,23 @@ func Test_Handler_server(t *testing.T) {
 
 			assert.ElementsMatch(t, c.Names, names)
 
+			// a tool that is not offered cannot be called either.
+			for _, e := range stubSet(&toolsMock.DB{}).Entries() {
+				name := string(e.Info.Name)
+				if slices.Contains(c.Names, name) {
+					continue
+				}
+
+				_, payload = rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":{}}}`)
+				require.Contains(t, payload, "error", name)
+			}
+
 			if c.Check != nil {
 				c.Check(t, defs)
 			}
 
 			toolSetCalls := man.ToolSetCalls()
-			require.Len(t, toolSetCalls, 1)
+			require.NotEmpty(t, toolSetCalls)
 
 			for _, call := range toolSetCalls {
 				assert.Equal(t, "org1", call.OrgID)
@@ -209,36 +282,9 @@ func Test_Handler_server(t *testing.T) {
 			}
 
 			// listing the tools reads no document and no role, whatever the
-			// scopes.
+			// permissions.
 			assert.Empty(t, db.FetchDocumentTreeCalls())
 			assert.Empty(t, db.FetchAccessIndexCalls())
-		})
-	}
-}
-
-func Test_toolScope(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Traits tools.Traits
-		Scope  string
-		Found  bool
-	}{
-		"Read":                   {Scope: ScopeDocumentRead, Found: true},
-		"Write":                  {Traits: tools.Traits{Write: true}, Scope: ScopeDocumentWrite, Found: true},
-		"Data source":            {Traits: tools.Traits{DataSource: true}, Scope: ScopeDataSourceRead, Found: true},
-		"Data source over write": {Traits: tools.Traits{Write: true, DataSource: true}, Scope: ScopeDataSourceRead, Found: true},
-		"Internal":               {Traits: tools.Traits{Internal: true}},
-		"Internal write":         {Traits: tools.Traits{Write: true, Internal: true}},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			scope, found := toolScope(c.Traits)
-			assert.Equal(t, c.Scope, scope)
-			assert.Equal(t, c.Found, found)
 		})
 	}
 }

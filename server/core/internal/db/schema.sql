@@ -702,7 +702,10 @@ CREATE TABLE public.oauth_consents (
     requested_user_info_claims text,
     scopes text NOT NULL,
     created_at timestamp with time zone,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    name text,
+    permissions jsonb DEFAULT '{"tags": "read", "hooks": "read", "documents": "read", "variables": "read", "dataSources": "off"}'::jsonb NOT NULL,
+    last_used_at timestamp with time zone
 );
 
 ALTER TABLE ONLY public.oauth_consents

@@ -3,19 +3,18 @@ package mcp
 import (
 	"context"
 	"net/http"
-	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/assistant"
-	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	mcpCore "github.com/oxynote/oxynote/server/core/internal/mcp"
 )
 
 // server builds the MCP server for one request's identity: the tools
-// the token's scopes allow, plus the organization's documents as
+// the client's permissions allow, plus the organization's documents as
 // resources. Stateless transport means every request gets a fresh
 // build, which keeps the tool list and the resource list in step with
-// the token and the document tree.
+// the permissions and the document tree.
 //
 // The transport builds the server before it parses the JSON-RPC body,
 // so a receiving middleware registers the documents once the method is
@@ -38,7 +37,7 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 			// stream open for changes that never come.
 			Tools: &mcp.ToolCapabilities{},
 		},
-		// every list depends on the token.
+		// every list depends on the client and its user.
 		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
 			c.CacheScope = "private"
 		},
@@ -56,11 +55,8 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 	set := h.man.ToolSet(session.OrganizationID, document.MCPActor(session.UserID, session.ClientID))
 
 	for _, e := range set.Entries() {
-		// a tool no scope grants is not offered: an internal one addresses
-		// conversation state this surface has none of, and the rest answer
-		// to the scope their access maps onto.
-		scope, ok := toolScope(e.Info.Traits)
-		if !ok || !slices.Contains(session.Scopes, scope) {
+		t, ok := mcpCore.NewTool(e.Info)
+		if !ok || !session.Permissions.Allows(t) {
 			continue
 		}
 
@@ -74,25 +70,8 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		}, h.toolHandler(e))
 	}
 
-	if slices.Contains(session.Scopes, ScopeDocumentRead) {
-		h.addResources(srv, session, set)
-	}
+	// every client may read documents, so the resources need no check.
+	h.addResources(srv, session, set)
 
 	return srv
-}
-
-// toolScope returns the OAuth scope a token needs to be offered a tool
-// with the given traits. An internal tool answers to no scope: it
-// addresses conversation state only the assistant has.
-func toolScope(tr tools.Traits) (string, bool) {
-	switch {
-	case tr.Internal:
-		return "", false
-	case tr.DataSource:
-		return ScopeDataSourceRead, true
-	case tr.Write:
-		return ScopeDocumentWrite, true
-	default:
-		return ScopeDocumentRead, true
-	}
 }

@@ -82,7 +82,7 @@ type Traits struct {
 
 	// DataSource indicates the tool reads one of the organisation's
 	// outbound data-source connections. Over MCP these tools need their
-	// own scope.
+	// own permission.
 	DataSource bool
 
 	// Internal keeps a tool off surfaces outside this process. Such a
@@ -91,8 +91,8 @@ type Traits struct {
 	Internal bool
 
 	// Group names the tools the chat assistant loads together on
-	// request. Empty is a tool every conversation starts with. Other
-	// surfaces offer every tool either way.
+	// request. Empty is a tool every conversation starts with. Over
+	// MCP it decides which permission the tool needs.
 	Group Group
 }
 

@@ -1,14 +1,12 @@
 <script lang="ts" setup>
 import { cn } from "#layers/ui/app/lib/utils"
-import { showToastMessage } from "../../toast"
-
-const NAMES_WAIT_MS = 1000
 
 const emit = defineEmits<{
 	(e: "back"): void
+	(e: "mcp-client-update" | "mcp-client-removal", client: MCPClient): void
 }>()
 
-const { fetchConsents, fetchPublicClient, revokeConsent } = useMCPAPI()
+const { fetchClients } = useMCPAPI()
 const { t } = useI18n({ useScope: "global" })
 const config = useRuntimeConfig()
 const isDesktop = useMediaQuery("(min-width: 768px)")
@@ -16,81 +14,14 @@ const isDesktop = useMediaQuery("(min-width: 768px)")
 const endpointURL = computed(
 	() => `${config.public.coreAPIBaseHttpURL}/api/mcp`,
 )
-
-const consents = computed(() => fetchConsents.data.value ?? [])
-
-// client display names are looked up per consent. A failed lookup or a
-// client without a name is kept as null, so its row shows the fallback.
-// Vue does not track Object.hasOwn on a reactive object, so a missing
-// name is checked against undefined.
-const clientNames = ref<Record<string, string | null>>({})
-// the list waits for the consents and every name lookup, so it shows once
-// in its final form instead of empty first and then with fallback names.
-// A slow lookup holds it back for one second at most. After that a row
-// without a name shows the fallback, so every client can still be revoked.
-const namesWaitOver = useTimeout(NAMES_WAIT_MS)
-const clientsReady = computed(
-	() =>
-		fetchConsents.status.value !== "pending" &&
-		(namesWaitOver.value ||
-			consents.value.every(
-				(consent) => clientNames.value[consent.clientId] !== undefined,
-			)),
+const clients = computed(() =>
+	fetchClients.data.value?.map((client) => ({
+		client,
+		name:
+			client.name ?? client.registeredName ?? t("settings.mcp.unknown-client"),
+		level: mcpLevel(client.permissions),
+	})),
 )
-
-watch(
-	consents,
-	async (list) => {
-		const missing = list.filter(
-			(consent) => clientNames.value[consent.clientId] === undefined,
-		)
-
-		await Promise.all(
-			missing.map(async ({ clientId }) => {
-				try {
-					const client = await fetchPublicClient(clientId)
-					clientNames.value[clientId] = client.client_name || null
-				} catch {
-					clientNames.value[clientId] = null
-				}
-			}),
-		)
-	},
-	{ immediate: true },
-)
-
-function clientLabel(clientId: string) {
-	return clientNames.value[clientId] ?? t("settings.mcp.unknown-client")
-}
-
-function scopeLabel(scope: string) {
-	switch (scope) {
-		case "documents:read":
-			return t("settings.mcp.scopes.documents-read")
-		case "documents:write":
-			return t("settings.mcp.scopes.documents-write")
-		case "data-sources:read":
-			return t("settings.mcp.scopes.data-sources-read")
-		case "offline_access":
-			return t("settings.mcp.scopes.offline-access")
-	}
-
-	// a scope this build has no name for is shown verbatim rather than
-	// dropped: the client was granted it either way.
-	return scope
-}
-
-async function revoke(id: string) {
-	try {
-		await revokeConsent.mutateAsync(id)
-	} catch {
-		showToastMessage(
-			"error",
-			t("settings.mcp.errors.revoke.title"),
-			t("settings.mcp.errors.revoke.description"),
-		)
-	}
-}
 </script>
 <template>
 	<SettingsPage
@@ -124,42 +55,77 @@ async function revoke(id: string) {
 				</div>
 			</div>
 		</SettingsCard>
-		<template v-if="clientsReady">
-			<SettingsSectionLabel class="mt-6" :count="consents.length">
+		<template v-if="clients">
+			<SettingsSectionLabel class="mt-6" :count="clients.length">
 				{{ $t("settings.mcp.clients-label") }}
 			</SettingsSectionLabel>
 			<SettingsCard>
-				<div
-					v-if="consents.length === 0"
-					class="text-2sm text-muted-foreground"
-				>
+				<div v-if="clients.length === 0" class="text-2sm text-muted-foreground">
 					{{ $t("settings.mcp.no-clients") }}
 				</div>
-				<template v-for="(consent, index) in consents" :key="consent.id">
+				<template
+					v-for="({ client, name, level }, index) in clients"
+					:key="client.id"
+				>
 					<div v-if="index > 0" class="my-3.5 h-px w-full bg-border" />
 					<div class="flex items-center justify-between gap-4">
 						<div class="flex min-w-0 flex-col">
-							<div class="truncate text-sm">
-								{{ clientLabel(consent.clientId) }}
-							</div>
+							<div class="truncate text-sm">{{ name }}</div>
 							<div class="truncate text-2sm text-muted-foreground">
-								{{ consent.scopes.map(scopeLabel).join(", ") }}
+								{{ $t(`settings.mcp.permissions.levels.${level}.title`) }}
 							</div>
 						</div>
 						<div class="flex shrink-0 items-center gap-2 md:gap-4">
-							<SettingsDateColumn
-								v-if="isDesktop"
-								:label="$t('settings.mcp.authorized-label')"
-								:date="consent.createdAt"
-							/>
-							<ShadcnUiButton
-								type="button"
-								variant="ghost-plain-destructive"
-								:class="cn('p-0 text-sm')"
-								@click="revoke(consent.id)"
-							>
-								{{ $t("settings.mcp.revoke") }}
-							</ShadcnUiButton>
+							<template v-if="isDesktop">
+								<SettingsDateColumn
+									:label="$t('settings.mcp.last-used-label')"
+									:date="client.lastUsedAt"
+									:fallback="$t('settings.mcp.never-used')"
+								/>
+								<SettingsDateColumn
+									:label="$t('settings.mcp.authorized-label')"
+									:date="client.authorizedAt"
+								/>
+							</template>
+							<ShadcnUiDropdownMenu>
+								<ShadcnUiDropdownMenuTrigger as-child>
+									<ShadcnUiButton
+										type="button"
+										variant="ghost"
+										size="icon"
+										:class="cn('size-5')"
+									>
+										<Icon name="lucide:ellipsis" />
+										<span class="sr-only">
+											{{
+												$t("settings.mcp.option-button-screen-reader-hint", {
+													name,
+												})
+											}}
+										</span>
+									</ShadcnUiButton>
+								</ShadcnUiDropdownMenuTrigger>
+								<ShadcnUiDropdownMenuContent
+									side="bottom"
+									align="end"
+									loop
+									inside-modal
+								>
+									<ShadcnUiDropdownMenuItem
+										@click="emit('mcp-client-update', client)"
+									>
+										<Icon name="mingcute:settings-4-line" />
+										<span>{{ $t("settings.mcp.options.update") }}</span>
+									</ShadcnUiDropdownMenuItem>
+									<ShadcnUiDropdownMenuItem
+										variant="destructive"
+										@click="emit('mcp-client-removal', client)"
+									>
+										<Icon name="mingcute:delete-2-line" />
+										<span>{{ $t("settings.mcp.options.remove") }}</span>
+									</ShadcnUiDropdownMenuItem>
+								</ShadcnUiDropdownMenuContent>
+							</ShadcnUiDropdownMenu>
 						</div>
 					</div>
 				</template>

@@ -93,7 +93,6 @@ func Test_Handler_addResources(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Scopes                 []string
 		DB                     *DBMock
 		Result                 map[string]string
 		Log                    string
@@ -103,7 +102,6 @@ func Test_Handler_addResources(t *testing.T) {
 		// the listing failure degrades to an empty resource list, not a
 		// failed request.
 		"Error returned by DB.FetchDocumentTree": {
-			Scopes: []string{ScopeDocumentRead},
 			DB: &DBMock{
 				FetchDocumentTreeFunc: func(context.Context, string) (document.Summaries, error) {
 					return nil, assert.AnError
@@ -114,7 +112,6 @@ func Test_Handler_addResources(t *testing.T) {
 			FetchDocumentTreeCalls: 1,
 		},
 		"Error returned by DB.FetchAccessIndex": {
-			Scopes: []string{ScopeDocumentRead},
 			DB: &DBMock{
 				FetchDocumentTreeFunc: tree,
 				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
@@ -129,7 +126,6 @@ func Test_Handler_addResources(t *testing.T) {
 		// each document the user can view is listed on its default
 		// branch. A hidden one that only places a viewable one is not.
 		"Viewable documents listed depth-first": {
-			Scopes: []string{ScopeDocumentRead},
 			DB: &DBMock{
 				FetchDocumentTreeFunc: tree,
 				FetchAccessIndexFunc:  index(access.RoleHidden, access.RoleViewer),
@@ -141,7 +137,6 @@ func Test_Handler_addResources(t *testing.T) {
 			FetchAccessIndexCalls:  1,
 		},
 		"Every document listed for a user who views them all": {
-			Scopes: []string{ScopeDocumentRead},
 			DB: &DBMock{
 				FetchDocumentTreeFunc: tree,
 				FetchAccessIndexFunc:  index(access.RoleEditor, access.RoleViewer),
@@ -152,13 +147,6 @@ func Test_Handler_addResources(t *testing.T) {
 			},
 			FetchDocumentTreeCalls: 1,
 			FetchAccessIndexCalls:  1,
-		},
-		// without the read scope no resources are registered and the
-		// document tree is never even fetched.
-		"Write-only tokens get no resources": {
-			Scopes: []string{ScopeDocumentWrite},
-			DB:     &DBMock{},
-			Result: map[string]string{},
 		},
 	}
 
@@ -171,7 +159,7 @@ func Test_Handler_addResources(t *testing.T) {
 					return stubSet(&toolsMock.DB{})
 				},
 			}
-			hdl := prepHandler(t, stubSession(t, c.Scopes), man, c.DB)
+			hdl := prepHandler(t, stubSession(), man, c.DB)
 
 			var logs bytes.Buffer
 

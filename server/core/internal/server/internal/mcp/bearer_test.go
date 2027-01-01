@@ -1,8 +1,12 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +14,7 @@ import (
 
 	"github.com/jarcoal/httpmock"
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
+	mcpCore "github.com/oxynote/oxynote/server/core/internal/mcp"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -30,33 +35,143 @@ const _stubSessionJSON = `{
 func Test_newVerifier(t *testing.T) {
 	t.Parallel()
 
-	// error
-	client, mt := testutil.MockHTTP()
-	mt.RegisterResponder(http.MethodGet, _testSessionURL, httpmock.NewStringResponder(http.StatusUnauthorized, ""))
+	permissions := mcpCore.Permissions{
+		Documents:   mcpCore.AccessWrite,
+		Tags:        mcpCore.AccessRead,
+		Variables:   mcpCore.AccessRead,
+		Hooks:       mcpCore.AccessRead,
+		DataSources: mcpCore.AccessOff,
+	}
 
-	verifier := newVerifier(client, _testSessionURL)
+	stubDB := func(fetchErr, markErr error) *DBMock {
+		return &DBMock{
+			FetchMCPClientFunc: func(context.Context, string, string) (*mcpCore.Client, error) {
+				if fetchErr != nil {
+					return nil, fetchErr
+				}
 
-	info, err := verifier(t.Context(), "tok", nil)
-	assert.Error(t, err)
-	assert.Nil(t, info)
+				return &mcpCore.Client{Permissions: permissions}, nil
+			},
+			MarkMCPClientUsedFunc: func(context.Context, string, string, time.Time) error {
+				return markErr
+			},
+		}
+	}
 
-	// success
-	mt.RegisterResponder(http.MethodGet, _testSessionURL, httpmock.NewStringResponder(http.StatusOK, _stubSessionJSON))
+	cc := map[string]struct {
+		DB         *DBMock
+		Resp       httpmock.Responder
+		FetchCalls int
+		MarkCalls  int
+		Log        string
+		Err        error
+	}{
+		"Error returned by fetchSession": {
+			DB:   stubDB(nil, nil),
+			Resp: httpmock.NewStringResponder(http.StatusUnauthorized, ""),
+			Err:  fmt.Errorf("%w: rejected by auth service", sdkauth.ErrInvalidToken),
+		},
+		"Client is not approved": {
+			DB:         stubDB(sql.ErrNoRows, nil),
+			Resp:       httpmock.NewStringResponder(http.StatusOK, _stubSessionJSON),
+			FetchCalls: 1,
+			Err:        fmt.Errorf("%w: client not approved", sdkauth.ErrInvalidToken),
+		},
+		"Error returned by DB.FetchMCPClient": {
+			DB:         stubDB(assert.AnError, nil),
+			Resp:       httpmock.NewStringResponder(http.StatusOK, _stubSessionJSON),
+			FetchCalls: 1,
+			Log:        "cannot fetch mcp client",
+			Err:        errors.New("internal error"),
+		},
+		"Error returned by DB.MarkMCPClientUsed": {
+			DB:         stubDB(nil, assert.AnError),
+			Resp:       httpmock.NewStringResponder(http.StatusOK, _stubSessionJSON),
+			FetchCalls: 1,
+			MarkCalls:  1,
+			Log:        "cannot mark mcp client as used",
+		},
+		"Successful verification": {
+			DB:         stubDB(nil, nil),
+			Resp:       httpmock.NewStringResponder(http.StatusOK, _stubSessionJSON),
+			FetchCalls: 1,
+			MarkCalls:  1,
+		},
+	}
 
-	info, err = verifier(t.Context(), "tok", nil)
-	require.NoError(t, err)
-	require.NotNil(t, info)
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, []string{"documents:read", "documents:write"}, info.Scopes)
-	assert.Equal(t, time.Unix(1755772800, 0), info.Expiration)
-	assert.Equal(t, "user1", info.UserID)
-	assert.Equal(t, Session{
-		UserID:         "user1",
-		OrganizationID: "org1",
-		ClientID:       "client1",
-		Scopes:         []string{"documents:read", "documents:write"},
-		ExpiresAt:      1755772800,
-	}, info.Extra[_sessionExtraKey])
+			client, mt := testutil.MockHTTP()
+			mt.RegisterResponder(http.MethodGet, _testSessionURL, c.Resp)
+
+			var logs bytes.Buffer
+
+			verifier := newVerifier(slog.New(slog.NewTextHandler(&logs, nil)), c.DB, client, _testSessionURL)
+
+			info, err := verifier(t.Context(), "tok", nil)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if c.Log == "" {
+				assert.Empty(t, logs.String())
+			} else {
+				assert.Contains(t, logs.String(), c.Log)
+			}
+
+			fetchCalls := c.DB.FetchMCPClientCalls()
+			require.Len(t, fetchCalls, c.FetchCalls)
+
+			for _, call := range fetchCalls {
+				assert.Equal(t, "user1", call.UserID)
+				assert.Equal(t, "client1", call.ClientID)
+			}
+
+			markCalls := c.DB.MarkMCPClientUsedCalls()
+			require.Len(t, markCalls, c.MarkCalls)
+
+			for _, call := range markCalls {
+				assert.Equal(t, "user1", call.UserID)
+				assert.Equal(t, "client1", call.ClientID)
+				assert.WithinDuration(t, time.Now(), call.UsedAt, time.Minute)
+			}
+
+			if err != nil {
+				assert.Nil(t, info)
+				return
+			}
+
+			require.NotNil(t, info)
+			assert.Equal(t, []string{"documents:read", "documents:write"}, info.Scopes)
+			assert.Equal(t, time.Unix(1755772800, 0), info.Expiration)
+			assert.Equal(t, "user1", info.UserID)
+			assert.Equal(t, Session{
+				UserID:         "user1",
+				OrganizationID: "org1",
+				ClientID:       "client1",
+				Scopes:         []string{"documents:read", "documents:write"},
+				ExpiresAt:      1755772800,
+				Permissions:    permissions,
+			}, info.Extra[_sessionExtraKey])
+		})
+	}
+}
+
+func Test_reportError(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	reportError(log, fmt.Errorf("querying: %w", context.Canceled), "cannot query")
+	assert.Contains(t, logs.String(), "level=DEBUG")
+	assert.NotContains(t, logs.String(), "cannot query")
+
+	logs.Reset()
+	reportError(log, assert.AnError, "cannot query")
+	assert.Contains(t, logs.String(), "level=ERROR")
+	assert.Contains(t, logs.String(), "cannot query")
 }
 
 func Test_sessionFromContext(t *testing.T) {

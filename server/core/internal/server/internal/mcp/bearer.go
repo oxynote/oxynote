@@ -3,14 +3,20 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
+	mcpCore "github.com/oxynote/oxynote/server/core/internal/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
+	"github.com/oxynote/oxynote/server/core/pkg/logutil"
+	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 )
 
 // _sessionExtraKey is the TokenInfo.Extra key the MCP session is
@@ -18,8 +24,8 @@ import (
 const _sessionExtraKey = "mcpSession"
 
 // Session is the identity carried by a validated MCP bearer token.
-// It mirrors the payload of auth-realtime's internal MCP session
-// endpoint.
+// Apart from the permissions, it mirrors the payload of auth-realtime's
+// internal MCP session endpoint.
 type Session struct {
 	// UserID is the ID of the user the token was issued to.
 	UserID string `json:"userId"`
@@ -36,17 +42,40 @@ type Session struct {
 
 	// ExpiresAt is the token's expiry as a Unix timestamp in seconds.
 	ExpiresAt int64 `json:"expiresAt"`
+
+	// Permissions specifies what the user lets the client do.
+	Permissions mcpCore.Permissions `json:"-"`
 }
 
 // newVerifier builds the go-sdk token verifier for the MCP surface.
 // Each bearer token is validated per request against auth-realtime's
 // internal MCP session endpoint — mirroring how cookie sessions are
 // validated — so a revoked client's tokens stop working immediately.
-func newVerifier(client *http.Client, url string) sdkauth.TokenVerifier {
+func newVerifier(log *slog.Logger, db DB, client *http.Client, url string) sdkauth.TokenVerifier {
 	return func(ctx context.Context, token string, _ *http.Request) (*sdkauth.TokenInfo, error) {
 		session, err := fetchSession(ctx, client, url, token)
 		if err != nil {
 			return nil, err
+		}
+
+		c, err := db.FetchMCPClient(ctx, session.UserID, session.ClientID)
+		if err != nil {
+			if errutil.IsNotFound(err) {
+				return nil, fmt.Errorf("%w: client not approved", sdkauth.ErrInvalidToken)
+			}
+
+			reportError(log, err, "cannot fetch mcp client")
+
+			// the middleware sends the error text to the caller.
+			return nil, errors.New("internal error")
+		}
+
+		session.Permissions = c.Permissions
+
+		// the last used time is only shown to the user, so a failed write
+		// does not fail the request.
+		if err = db.MarkMCPClientUsed(ctx, session.UserID, session.ClientID, timeutil.Now()); err != nil {
+			reportError(log, err, "cannot mark mcp client as used")
 		}
 
 		return &sdkauth.TokenInfo{
@@ -58,6 +87,17 @@ func newVerifier(client *http.Client, url string) sdkauth.TokenVerifier {
 			},
 		}, nil
 	}
+}
+
+// reportError logs a failed database call. A client that disconnected is no
+// failure, so it is not reported.
+func reportError(log *slog.Logger, err error, msg string) {
+	if errors.Is(err, context.Canceled) {
+		log.Debug("client disconnected before the request was verified", slog.String("error", err.Error()))
+		return
+	}
+
+	logutil.Critical(log, err).Error(msg)
 }
 
 // sessionFromContext extracts the MCP session the bearer middleware

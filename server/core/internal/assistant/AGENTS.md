@@ -24,7 +24,8 @@ spelling (`prompt_test.go` and `tools_test.go` enforce both).
 `variable.go`, `hook.go`, `search.go`, `datasource.go`, `trace.go`;
 `eino.go` holds the framework adapter and `read_tool_output`. `tools.Set`
 is the only list of tools; adding one means its type plus a
-`register[T]()` line there, and the MCP server picks it up for free.
+`register[T]()` line there. MCP offers it too if `toolCategory`
+(`internal/mcp`) has its `Group`.
 
 - **Tools implement this package's `Tool`** (`Info`, `Validate`, `Exec`),
   never eino's interfaces; only `eino.go` imports eino. A read may add `Title`
@@ -72,12 +73,12 @@ is the only list of tools; adding one means its type plus a
   `Destructive` keeps it outside "approve all" (every `delete_*`).
   `Overwrites` means content the caller did not name is replaced
   (`replace_blocks`). `DataSource` reads an outbound
-  connection (own MCP scope, open-world). `Internal` keeps it off other
+  connection (own MCP permission, open-world). `Internal` keeps it off other
   surfaces (`read_tool_output`). `Group` puts it behind `load_tools`
   (`middleware.Loader`) in chat, when the model expands tool references
   (Anthropic's own API). The registry applies the confirmation gate
-  from traits; MCP serves the registry ungated and maps traits to scopes
-  and annotations.
+  from traits; MCP has no gate, offers what the permissions allow
+  and maps traits to annotations.
 
 Tool descriptions stand alone (an MCP client may never show the prompt):
 what it does, any result its name does not imply, when to use it and which

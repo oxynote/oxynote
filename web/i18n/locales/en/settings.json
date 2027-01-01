@@ -567,6 +567,35 @@
 					"description": "An error occurred while trying to remove {name}. Please try again"
 				}
 			},
+			"mcp-client-update": {
+				"title": "Update MCP Client",
+				"description": "Change the client's name and what it can do in this workspace",
+				"name-label": "Name",
+				"name-placeholder": "Client name",
+				"registered-as": "Registered as {name}",
+				"submit-button": "Save",
+				"cancel-button": "Cancel",
+				"success-message": {
+					"title": "{name} was updated"
+				},
+				"error-message": {
+					"title": "{name} couldn't be updated",
+					"description": "An error occurred while trying to update {name}. Please try again"
+				}
+			},
+			"mcp-client-removal": {
+				"title": "Remove MCP Client",
+				"description": "Remove {name}? It loses access right away and needs your approval to connect again",
+				"submit-button": "Remove client",
+				"cancel-button": "Cancel",
+				"success-message": {
+					"title": "{name} was removed"
+				},
+				"error-message": {
+					"title": "{name} couldn't be removed",
+					"description": "An error occurred while trying to remove {name}. Please try again"
+				}
+			},
 			"team-creation": {
 				"title": "New Team",
 				"description": "A team is a named group of people you can give access to",
@@ -835,17 +864,58 @@
 			"no-clients": "No clients authorized yet",
 			"unknown-client": "Unknown client",
 			"authorized-label": "Authorized",
-			"scopes": {
-				"documents-read": "Read",
-				"documents-write": "Write",
-				"data-sources-read": "Data sources",
-				"offline-access": "Stay connected"
+			"last-used-label": "Last used",
+			"never-used": "Never",
+			"option-button-screen-reader-hint": "Open options for {name}",
+			"options": {
+				"update": "Update",
+				"remove": "Remove"
 			},
-			"revoke": "Revoke",
-			"errors": {
-				"revoke": {
-					"title": "Client couldn't be revoked",
-					"description": "An error occurred while revoking the client's access. Please try again"
+			"permissions": {
+				"label": "Permissions",
+				"levels": {
+					"read": {
+						"title": "Read",
+						"description": "View everything, change nothing"
+					},
+					"write": {
+						"title": "Read and write",
+						"description": "View, create, edit and delete"
+					},
+					"custom": {
+						"title": "Custom",
+						"description": "Access varies by tool"
+					}
+				},
+				"tool-access-label": "Tool access",
+				"categories": {
+					"documents": "Documents",
+					"tags": "Tags",
+					"variables": "Variables",
+					"hooks": "Hooks",
+					"dataSources": "Data sources"
+				},
+				"access": {
+					"off": "Off",
+					"read": "Read",
+					"write": "Read and write"
+				},
+				"summary": {
+					"off": "{count} off",
+					"read": "{count} read",
+					"write": "{count} read and write"
+				},
+				"needs-document-write": "Needs write on documents",
+				"tool-count": {
+					"all": "All {total} tools",
+					"some": "{count} of {total} tools",
+					"none": "No tools"
+				},
+				"tools": {
+					"read": "Read",
+					"write": "Write",
+					"read-not-allowed": "Read, not allowed",
+					"write-not-allowed": "Write, not allowed"
 				}
 			}
 		},

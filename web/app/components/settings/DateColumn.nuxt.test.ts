@@ -34,6 +34,17 @@ describe("<DateColumn>", () => {
 
 		expect(wrapper.findAll("span").map((line) => line.text())).toEqual([LABEL])
 	})
+
+	it("shows the fallback in place of a missing date", async ({ expect }) => {
+		const wrapper = await mountSuspended(DateColumn, {
+			props: { label: LABEL, date: null, fallback: "Never" },
+		})
+
+		expect(wrapper.findAll("span").map((line) => line.text())).toEqual([
+			LABEL,
+			"Never",
+		])
+	})
 })
 
 function shortDate(date: string) {

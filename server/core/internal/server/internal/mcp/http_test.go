@@ -20,6 +20,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	mcpCore "github.com/oxynote/oxynote/server/core/internal/mcp"
 	"github.com/oxynote/oxynote/server/core/pkg/memkit"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -34,6 +35,15 @@ func TestMain(m *testing.M) {
 // _testSessionURL is the internal MCP session endpoint the mocked
 // transport answers for.
 const _testSessionURL = "http://auth.test/api/internal/mcp/session"
+
+// _readPermissions lets a client read everything but data sources.
+var _readPermissions = mcpCore.Permissions{
+	Documents:   mcpCore.AccessRead,
+	Tags:        mcpCore.AccessRead,
+	Variables:   mcpCore.AccessRead,
+	Hooks:       mcpCore.AccessRead,
+	DataSources: mcpCore.AccessOff,
+}
 
 // _testResourceURL is the canonical MCP resource URL used across tests.
 const _testResourceURL = "http://front.test/core/api/mcp"
@@ -61,25 +71,18 @@ func stubSet(db *toolsMock.DB) *tools.Set {
 	))
 }
 
-// stubSession answers the session endpoint with a valid session holding
-// the given scopes.
-func stubSession(t *testing.T, scopes []string) httpmock.Responder {
-	t.Helper()
-
-	scopesJSON, err := json.Marshal(scopes)
-	require.NoError(t, err)
-
+// stubSession answers the session endpoint with a valid session. Its scopes
+// allow nothing, since only the client's permissions count.
+func stubSession() httpmock.Responder {
 	return httpmock.NewStringResponder(
 		http.StatusOK,
-		fmt.Sprintf(
-			`{"userId":"user1","organizationId":"org1","clientId":"client1","scopes":%s,"expiresAt":32503680000}`,
-			scopesJSON,
-		),
+		`{"userId":"user1","organizationId":"org1","clientId":"client1","scopes":[],"expiresAt":32503680000}`,
 	)
 }
 
 // prepHandler builds a Handler whose bearer middleware talks to a
-// mocked session endpoint answering with the given responder.
+// mocked session endpoint answering with the given responder. Unless the
+// database mock says otherwise, the client is approved.
 func prepHandler(
 	t *testing.T,
 	session httpmock.Responder,
@@ -87,6 +90,12 @@ func prepHandler(
 	db *DBMock,
 ) *Handler {
 	t.Helper()
+
+	if db.FetchMCPClientFunc == nil {
+		db.FetchMCPClientFunc = func(context.Context, string, string) (*mcpCore.Client, error) {
+			return &mcpCore.Client{Permissions: _readPermissions}, nil
+		}
+	}
 
 	client, mt := testutil.MockHTTP()
 	mt.RegisterResponder(http.MethodGet, _testSessionURL, session)
@@ -244,7 +253,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		FetchAccessIndexCalls  int
 	}{
 		"Missing bearer token": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Body:    "{}",
 			Code:    http.StatusUnauthorized,
 			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
@@ -271,7 +280,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		},
 		// the resource list answers only a caller with a valid token.
 		"Resource list without a bearer token": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Header: http.Header{
 				"Content-Type": {"application/json"},
 				"Accept":       {"application/json, text/event-stream"},
@@ -301,7 +310,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			SessionCalls: 1,
 		},
 		"Successful initialize": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -339,7 +348,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			ToolSetCalls: 1,
 		},
 		"Successful initialize on a loopback listener behind a proxy": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -366,7 +375,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		},
 		// only the resource list reads the document tree.
 		"Successful resource list": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -390,7 +399,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			FetchAccessIndexCalls:  1,
 		},
 		"Successful tool list": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -413,7 +422,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		},
 		// the server announces no list changes, so the stream ends at once.
 		"Successful subscription to list changes": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Header: http.Header{
 				"Content-Type":         {"application/json"},
 				"Accept":               {"application/json, text/event-stream"},
@@ -441,7 +450,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		// the template is registered on every request and lists without
 		// the document tree.
 		"Successful resource template list": {
-			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Session: stubSession(),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},

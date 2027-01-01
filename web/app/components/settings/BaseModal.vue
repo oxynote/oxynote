@@ -42,11 +42,18 @@ const openAction = ref<
 	| "data-source-creation"
 	| "data-source-update"
 	| "data-source-removal"
+	| "mcp-client-update"
+	| "mcp-client-removal"
 	| "team-creation"
 	| "team-deletion"
 >(null)
 const actionOpts = ref<
-	OrganizationMember | DataSourceType | DataSource | AccessGroup | null
+	| OrganizationMember
+	| DataSourceType
+	| DataSource
+	| AccessGroup
+	| MCPClient
+	| null
 >(null)
 const selectedPage = ref<SettingsPageID | null>(null)
 const content = useTemplateRef<HTMLElement>("content")
@@ -253,6 +260,18 @@ async function returnToPageList() {
 								(ds: DataSource) => {
 									openAction = 'data-source-removal'
 									actionOpts = ds
+								}
+							"
+							@mcp-client-update="
+								(client: MCPClient) => {
+									openAction = 'mcp-client-update'
+									actionOpts = client
+								}
+							"
+							@mcp-client-removal="
+								(client: MCPClient) => {
+									openAction = 'mcp-client-removal'
+									actionOpts = client
 								}
 							"
 						/>

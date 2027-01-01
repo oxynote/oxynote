@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { showToastMessage } from "~/components/toast"
+import McpPermissionsField from "~/components/settings/mcp/McpPermissionsField.vue"
+import { showRequestErrorToast, showToastMessage } from "~/components/toast"
 
 // this page is the OAuth consent step (better-auth's consentPage): the
 // provider redirects here with a signed authorization query, the
@@ -22,11 +23,17 @@ useHead({
 })
 
 const route = useRoute()
-const { fetchPublicClient, decideConsent } = useMCPAPI()
+const { fetchClients, fetchPublicClient, updateClient, decideConsent } =
+	useMCPAPI()
 
 const clientId = computed(() => route.query.client_id as string)
 const clientName = ref<string | null>(null)
-const deciding = ref<"approve" | "deny" | null>(null)
+const deciding = ref(false)
+const permissions = ref<MCPPermissions | null>(null)
+// the address the approval answers with. Once it is set the client is
+// approved, so a retry only saves the permissions again.
+const approvedRedirect = ref<string | null>(null)
+const saveFailed = ref(false)
 
 // the middleware redirects a request carrying no client_id, so the id is
 // always there to fall back on when the name cannot be resolved.
@@ -41,6 +48,10 @@ const requestedScopes = computed(() => {
 
 	return scope.split(" ").filter(Boolean)
 })
+
+const staysConnected = computed(() =>
+	requestedScopes.value.includes("offline_access"),
+)
 
 // a client picks its own name, so the address is the only proof of who
 // gets the access. A custom scheme has the origin "null", so the address is
@@ -58,24 +69,9 @@ const redirectAddress = computed(() => {
 	return host ? `${protocol}//${host}` : href
 })
 
-function scopeLabel(scope: string) {
-	switch (scope) {
-		case "documents:read":
-			return t("oauth.consent.scopes.documents-read")
-		case "documents:write":
-			return t("oauth.consent.scopes.documents-write")
-		case "data-sources:read":
-			return t("oauth.consent.scopes.data-sources-read")
-		case "offline_access":
-			return t("oauth.consent.scopes.offline-access")
-	}
+onMounted(() => Promise.all([loadClientName(), loadPermissions()]))
 
-	// a scope this build has no name for is shown verbatim rather than
-	// dropped: the user is still being asked to grant it.
-	return scope
-}
-
-onMounted(async () => {
+async function loadClientName() {
 	try {
 		const client = await fetchPublicClient(clientId.value)
 		clientName.value = client.client_name ?? null
@@ -83,30 +79,101 @@ onMounted(async () => {
 		// the consent card falls back to the client id; the decision
 		// endpoint is the one that actually validates the request.
 	}
-})
+}
 
+// without the saved permissions an approval could silently raise a client
+// the user has limited, so a failure here blocks it.
+async function loadPermissions() {
+	const { data, error } = await fetchClients.refresh()
+	if (!data) {
+		showRequestErrorToast(
+			error,
+			t("oauth.consent.errors.load-failed.title"),
+			t("oauth.consent.errors.load-failed.description"),
+		)
+
+		return
+	}
+
+	permissions.value = requestedMCPPermissions(
+		requestedScopes.value,
+		data.find((client) => client.id === clientId.value),
+	)
+}
+
+// returns where the answer sends the user, or null after showing an error.
 async function decide(accept: boolean) {
-	deciding.value = accept ? "approve" : "deny"
-
 	try {
 		const res = await decideConsent(accept, window.location.search)
 
 		const redirect = res.url ?? res.redirect_uri
 		if (!redirect) {
 			showToastMessage("error", t("oauth.consent.errors.invalid-request"))
-			deciding.value = null
 
-			return
+			return null
 		}
 
-		// a full navigation: the redirect target is the client's own
-		// redirect_uri (or the provider continuing the flow), not a
-		// route of this app.
-		window.location.href = redirect
+		return redirect
 	} catch {
 		showToastMessage("error", t("oauth.consent.errors.decision-failed"))
-		deciding.value = null
+
+		return null
 	}
+}
+
+async function deny() {
+	deciding.value = true
+
+	const redirect = await decide(false)
+	if (redirect) {
+		leave(redirect)
+		return
+	}
+
+	deciding.value = false
+}
+
+// the server can store the permissions only once the client is approved.
+// The client gets its answer last, so it never connects before they are
+// saved.
+async function approve() {
+	if (!permissions.value) {
+		return
+	}
+
+	deciding.value = true
+	approvedRedirect.value ??= await decide(true)
+
+	if (!approvedRedirect.value) {
+		deciding.value = false
+		return
+	}
+
+	try {
+		await updateClient.mutateAsync({
+			clientId: clientId.value,
+			req: { permissions: permissions.value },
+		})
+	} catch (err) {
+		showRequestErrorToast(
+			err,
+			t("oauth.consent.errors.save-failed.title"),
+			t("oauth.consent.errors.save-failed.description"),
+		)
+		saveFailed.value = true
+		deciding.value = false
+
+		return
+	}
+
+	leave(approvedRedirect.value)
+}
+
+// a full navigation: the redirect target is the client's own
+// redirect_uri (or the provider continuing the flow), not a route of
+// this app.
+function leave(redirect: string) {
+	window.location.href = redirect
 }
 </script>
 
@@ -132,7 +199,7 @@ async function decide(accept: boolean) {
 					scope="global"
 					keypath="oauth.consent.description"
 					tag="p"
-					class="text-2sm text-muted-foreground"
+					class="text-2sm leading-4.5 text-muted-foreground"
 				>
 					<template #client>
 						<span class="font-medium">{{ displayName }}</span>
@@ -140,46 +207,49 @@ async function decide(accept: boolean) {
 				</i18n-t>
 			</div>
 
-			<div v-if="requestedScopes.length > 0" class="flex flex-col gap-2">
-				<div class="text-2sm font-medium">
-					{{ $t("oauth.consent.scopes-title") }}
-				</div>
-				<ul class="flex flex-col gap-1.5">
-					<li
-						v-for="scope in requestedScopes"
-						:key="scope"
-						class="flex items-center gap-2 text-2sm text-muted-foreground"
-					>
-						<Icon name="lucide:check" class="size-4 shrink-0" />
-						{{ scopeLabel(scope) }}
-					</li>
-				</ul>
-			</div>
+			<McpPermissionsField v-if="permissions" v-model="permissions" />
 
-			<i18n-t
-				v-if="redirectAddress"
-				scope="global"
-				keypath="oauth.consent.redirect"
-				tag="p"
-				class="text-2sm text-muted-foreground"
+			<p
+				v-if="staysConnected || redirectAddress"
+				class="text-2sm leading-4.5 text-muted-foreground"
 			>
-				<template #address>
-					<span class="font-medium break-all text-foreground">
-						{{ redirectAddress }}
-					</span>
+				<template v-if="staysConnected">
+					{{ `${$t("oauth.consent.stay-connected")} ` }}
 				</template>
-			</i18n-t>
+				<i18n-t
+					v-if="redirectAddress"
+					scope="global"
+					keypath="oauth.consent.redirect"
+					tag="span"
+				>
+					<template #address>
+						<span class="font-medium break-all text-foreground">
+							{{ redirectAddress }}
+						</span>
+					</template>
+				</i18n-t>
+			</p>
 
 			<div class="flex justify-end gap-2">
 				<ShadcnUiButton
-					variant="outline"
-					:disabled="deciding !== null"
-					@click="decide(false)"
+					v-if="!saveFailed"
+					size="sm"
+					variant="secondary"
+					class="text-2sm"
+					:disabled="deciding"
+					@click="deny"
 				>
 					{{ $t("oauth.consent.deny") }}
 				</ShadcnUiButton>
-				<ShadcnUiButton :disabled="deciding !== null" @click="decide(true)">
-					{{ $t("oauth.consent.approve") }}
+				<ShadcnUiButton
+					size="sm"
+					class="text-2sm"
+					:disabled="deciding || !permissions"
+					@click="approve"
+				>
+					{{
+						saveFailed ? $t("oauth.consent.retry") : $t("oauth.consent.approve")
+					}}
 				</ShadcnUiButton>
 			</div>
 		</div>

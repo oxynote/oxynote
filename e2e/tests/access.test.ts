@@ -21,6 +21,7 @@ import {
 	connectMCPClient,
 	documentResourceURI,
 	grantMCPClient,
+	openMCPClientAction,
 	refreshMCPClient,
 	registerMCPClient,
 	type MCPTokens,
@@ -267,7 +268,7 @@ test.describe("access", () => {
 		await other.context.close()
 	})
 
-	test("keeps a revoked mcp client's old tokens dead after a new approval", async ({
+	test("keeps a removed mcp client's old tokens dead after a new approval", async ({
 		page,
 		request,
 	}) => {
@@ -277,26 +278,27 @@ test.describe("access", () => {
 		const home = page.url()
 		const scope = "documents:read offline_access"
 		const clientId = await registerMCPClient(request)
-		const revoked = await grantMCPClient(page, request, clientId, scope)
+		const removed = await grantMCPClient(page, request, clientId, scope)
 		const refreshed = await refreshMCPClient(
 			request,
 			clientId,
-			revoked.refresh_token ?? "",
+			removed.refresh_token ?? "",
 		)
 		expect(refreshed.ok()).toBe(true)
 
-		// the control: the refreshed token works until the client is revoked
+		// the control: the refreshed token works until the client is removed
 		const latest = (await refreshed.json()) as MCPTokens
 		const before = await connectMCPClient(latest.access_token)
 		await before.close()
 
 		await visit(page, home)
-		const settings = await openSettings(page, workspace.name)
-		await openSettingsPage(settings, t("settings.mcp.title"))
-		await settings
-			.getByRole("button", { name: t("settings.mcp.revoke") })
+		const removal = await openMCPClientAction(page, workspace.name, "removal")
+		await removal
+			.getByRole("button", {
+				name: t("settings.action-modals.mcp-client-removal.submit-button"),
+			})
 			.click()
-		await expect(settings.getByText(t("settings.mcp.no-clients"))).toBeVisible()
+		await expect(page.getByText(t("settings.mcp.no-clients"))).toBeVisible()
 
 		const renewed = await grantMCPClient(page, request, clientId, scope)
 		const client = await connectMCPClient(renewed.access_token)
@@ -310,6 +312,55 @@ test.describe("access", () => {
 		)
 		expect(refusal.status()).toBe(400)
 		expect(await refusal.json()).toMatchObject({ error: "invalid_grant" })
+	})
+
+	test("keeps a member's mcp client out of the owner's reach", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const clientId = await registerMCPClient(request)
+		await grantMCPClient(member.page, request, clientId, "documents:read")
+
+		const listed = async (user: Page): Promise<string[]> => {
+			const response = await user.request.get(coreURL("/api/mcp-clients/self"))
+			expect(response.ok()).toBe(true)
+			const clients = (await response.json()) as { id: string }[]
+
+			return clients.map((client) => client.id)
+		}
+		const rename = async (user: Page): Promise<number> => {
+			const response = await user.request.put(
+				coreURL(`/api/mcp-clients/${clientId}`),
+				{
+					data: {
+						name: "Renamed",
+						permissions: {
+							documents: "read",
+							tags: "read",
+							variables: "read",
+							hooks: "read",
+							dataSources: "off",
+						},
+					},
+				},
+			)
+
+			return response.status()
+		}
+
+		// the control: the member who approved the client can do both
+		expect(await listed(member.page)).toEqual([clientId])
+		expect(await rename(member.page)).toBe(204)
+
+		expect(await listed(page)).toEqual([])
+		expect(await rename(page)).toBe(404)
+
+		await member.context.close()
 	})
 
 	test("refuses to read another workspace's document over mcp", async ({
