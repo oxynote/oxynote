@@ -115,7 +115,10 @@ const onSubmit = form.handleSubmit(async (values) => {
 				<ShadcnUiFormMessage class="text-2xs" />
 			</ShadcnUiFormItem>
 		</ShadcnUiFormField>
-		<McpPermissionsField v-model="permissions" />
+		<McpPermissionsField
+			v-model="permissions"
+			:inert="loading ? true : undefined"
+		/>
 		<div class="flex w-full gap-2">
 			<ShadcnUiButton
 				type="submit"

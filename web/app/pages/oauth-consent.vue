@@ -85,7 +85,7 @@ async function loadClientName() {
 // the user has limited, so a failure here blocks it.
 async function loadPermissions() {
 	const { data, error } = await fetchClients.refresh()
-	if (!data) {
+	if (error || !data) {
 		showRequestErrorToast(
 			error,
 			t("oauth.consent.errors.load-failed.title"),
@@ -207,7 +207,11 @@ function leave(redirect: string) {
 				</i18n-t>
 			</div>
 
-			<McpPermissionsField v-if="permissions" v-model="permissions" />
+			<McpPermissionsField
+				v-if="permissions"
+				v-model="permissions"
+				:inert="deciding ? true : undefined"
+			/>
 
 			<p
 				v-if="staysConnected || redirectAddress"

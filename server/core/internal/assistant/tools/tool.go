@@ -92,7 +92,8 @@ type Traits struct {
 
 	// Group names the tools the chat assistant loads together on
 	// request. Empty is a tool every conversation starts with. Over
-	// MCP it decides which permission the tool needs.
+	// MCP it decides which permission the tool needs, unless DataSource
+	// is set.
 	Group Group
 }
 

@@ -8,7 +8,12 @@ import {
 	seedQueryData,
 } from "~/composables/api/test-helpers"
 import McpClientUpdateAction from "./McpClientUpdateAction.vue"
-import { makeMCPClient, MCP_TOOLS, pickAccess } from "./test-helpers"
+import {
+	accessDropdowns,
+	makeMCPClient,
+	MCP_TOOLS,
+	pickAccess,
+} from "./test-helpers"
 import {
 	clearTeleportedOverlays,
 	findButtonByText,
@@ -133,6 +138,19 @@ describe("<McpClientUpdateAction>", { concurrent: false }, () => {
 		expect(wrapper.emitted("close")).toBeUndefined()
 	})
 
+	it("locks the permissions only while they are saved", async ({ expect }) => {
+		const wrapper = await mountAction()
+		const locked: boolean[] = []
+		mockEndpoint("PUT", CLIENT_URL, () => {
+			locked.push(permissionsLocked(wrapper))
+			throw createError({ status: 500 })
+		})
+		await submit(wrapper)
+
+		expect(locked).toEqual([true])
+		expect(permissionsLocked(wrapper)).toBe(false)
+	})
+
 	it("closes without a request when cancelled", async ({ expect }) => {
 		const updates = mockEndpoint("PUT", CLIENT_URL, () => ({}))
 		const wrapper = await mountAction()
@@ -154,6 +172,10 @@ function mountAction(client: Partial<MCPClient> = {}) {
 
 function nameInput(wrapper: VueWrapper) {
 	return wrapper.get<HTMLInputElement>("input[type='text']")
+}
+
+function permissionsLocked(wrapper: VueWrapper) {
+	return !!accessDropdowns(wrapper)[0]?.element.closest("[inert]")
 }
 
 async function submit(wrapper: VueWrapper) {

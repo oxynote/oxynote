@@ -159,25 +159,34 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		)
 	})
 
-	it("offers no approval when the saved permissions cannot be read", async ({
-		expect,
-	}) => {
-		mockClientName("Claude Code")
-		mockEndpoint("GET", "/api/mcp-clients/self", () => {
-			throw createError({ status: 500 })
-		})
-		const wrapper = await mountConsent()
+	it.for([
+		{ name: "without a cached list", cached: false },
+		{ name: "with an outdated cached list", cached: true },
+	])(
+		"offers no approval when the saved permissions cannot be read, $name",
+		async ({ cached }, { expect }) => {
+			if (cached) {
+				seedQueryData(["mcp", "clients"], [makeMCPClient()])
+				await useQueryCache().invalidateQueries({ key: ["mcp", "clients"] })
+			}
 
-		expect(raisedToasts()).toMatchObject([
-			{ type: "error", title: t("oauth.consent.errors.load-failed.title") },
-		])
-		expect(accessDropdowns(wrapper)).toHaveLength(0)
-		expect(
-			findButtonByText(wrapper, t("oauth.consent.approve")).attributes(
-				"disabled",
-			),
-		).toBeDefined()
-	})
+			mockClientName("Claude Code")
+			mockEndpoint("GET", "/api/mcp-clients/self", () => {
+				throw createError({ status: 500 })
+			})
+			const wrapper = await mountConsent()
+
+			expect(raisedToasts()).toMatchObject([
+				{ type: "error", title: t("oauth.consent.errors.load-failed.title") },
+			])
+			expect(accessDropdowns(wrapper)).toHaveLength(0)
+			expect(
+				findButtonByText(wrapper, t("oauth.consent.approve")).attributes(
+					"disabled",
+				),
+			).toBeDefined()
+		},
+	)
 
 	it.for([
 		{ scope: "documents:read offline_access", expected: true },
@@ -284,11 +293,16 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountConsent()
+		const permissionsLocked = () =>
+			!!accessDropdowns(wrapper)[0]?.element.closest("[inert]")
 
 		await findButtonByText(wrapper, t("oauth.consent.approve")).trigger("click")
+		expect.soft(permissionsLocked()).toBe(true)
+
 		await settleMutations()
 		await settleMutations()
 
+		expect.soft(permissionsLocked()).toBe(false)
 		expect(raisedToasts()).toMatchObject([
 			{ type: "error", title: t("oauth.consent.errors.save-failed.title") },
 		])
