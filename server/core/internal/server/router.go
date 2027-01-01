@@ -332,6 +332,12 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Put("/read-status", s.handlers.notification.MarkReadManyNotifications)
 	})
 
+	r.Get("/mcp-tools", s.handlers.mcpClient.FetchMCPTools)
+	r.Route("/mcp-clients", func(sr chi.Router) {
+		sr.Get("/self", s.handlers.mcpClient.FetchMCPClients)
+		sr.Put("/{clientId}", s.handlers.mcpClient.UpdateMCPClient)
+	})
+
 	r.Route("/data-sources", func(sr chi.Router) {
 		sr.Get("/", s.handlers.datasource.FetchDataSources)
 		sr.With(requireDataSourceManager).Post("/", s.handlers.datasource.CreateDataSource)

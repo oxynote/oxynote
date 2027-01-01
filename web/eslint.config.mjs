@@ -176,6 +176,7 @@ export default withNuxt([
 						"/^settings\\.action-modals\\.data-source-removal\\.title\\./",
 						"/^settings\\.action-modals\\.data-source-upsert\\./",
 						"/^settings\\.data-sources\\./",
+						"/^settings\\.mcp\\.permissions\\./",
 						"/^settings\\.workspace\\.success-messages\\.role\\.description\\./",
 						"/^settings\\.workspace\\.editors\\.(variables|data-sources|tags)\\./",
 						// literal keys kept in data structures and passed to

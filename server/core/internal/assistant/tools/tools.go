@@ -29,9 +29,9 @@ const (
 	NameListVariables   Name = "list_variables"
 )
 
-// Data-source tools read the organisation's outbound connections. They reach systems outside Oxynote, so a surface that
-// gates by scope asks Traits.DataSource rather than lumping them in
-// with the document reads.
+// Data-source tools read the organisation's outbound connections. They
+// reach systems outside Oxynote, so an MCP client needs its own
+// permission for them.
 const (
 	NameListDataSources       Name = "list_data_sources"
 	NameGetDataSourceMetadata Name = "get_data_source_metadata"

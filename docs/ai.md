@@ -142,12 +142,29 @@ stays off.
 
 2. In Claude Code, open the `/mcp` menu and pick `oxynote`. Your browser
    opens Oxynote's sign-in page.
-3. Approve the client on the consent page.
+3. Choose what the client can do and approve it.
 
 That is it. Claude Code can now work with your documents.
 
-You can see and revoke connected clients at any time in the app's
-settings.
+Your connected clients are listed in the app under **Settings > MCP**. There
+you can rename a client, change its permissions or remove it.
+
+### Permissions
+
+A client can have **Read** or **Read and write** access. You can also set it
+under **Tool access**:
+
+| Tools | Options |
+| --- | --- |
+| Documents | Read, or Read and write |
+| Tags, Variables, Hooks | Read, or Read and write. Writing needs Read and write on Documents |
+| Data sources | Read, or Off |
+
+The approval page starts from what a new client asks for, and you can allow
+more or less. A client you already connected starts from its saved
+permissions. A change applies from the client's next request. Many clients
+read the list of tools only when they start, so restart the client to see
+new ones.
 
 ### How access works
 
@@ -155,8 +172,10 @@ settings.
   HTTP.
 - It is protected by OAuth 2.1. Clients register themselves, and you
   approve each one on a consent page.
-- A token works only inside your organization. It carries the
-  `documents:read`, `documents:write` and `data-sources:read` scopes.
+- A token works only inside your organization. The scopes a client asks for
+  (`documents:read`, `documents:write` and `data-sources:read`) only set
+  where its first approval page starts. The permissions you save decide what
+  it can do.
 - Write tools run without asking the server for confirmation. Your client
   is the one that should ask you. Destructive tools are marked as such, so
   the client knows when to ask.

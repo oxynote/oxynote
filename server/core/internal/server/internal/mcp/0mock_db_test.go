@@ -6,9 +6,11 @@ package mcp
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	mcpCore "github.com/oxynote/oxynote/server/core/internal/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/rs/xid"
 )
@@ -35,6 +37,9 @@ var _ DB = &DBMock{}
 //			FetchDocumentTreeFunc: func(ctx context.Context, organizationID string) (document.Summaries, error) {
 //				panic("mock out the FetchDocumentTree method")
 //			},
+//			FetchMCPClientFunc: func(ctx context.Context, userID string, clientID string) (*mcpCore.Client, error) {
+//				panic("mock out the FetchMCPClient method")
+//			},
 //			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
 //				panic("mock out the FetchOrganizationMemberRole method")
 //			},
@@ -43,6 +48,9 @@ var _ DB = &DBMock{}
 //			},
 //			FetchUserAccessGroupIDsFunc: func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
 //				panic("mock out the FetchUserAccessGroupIDs method")
+//			},
+//			MarkMCPClientUsedFunc: func(ctx context.Context, userID string, clientID string, usedAt time.Time) error {
+//				panic("mock out the MarkMCPClientUsed method")
 //			},
 //		}
 //
@@ -63,6 +71,9 @@ type DBMock struct {
 	// FetchDocumentTreeFunc mocks the FetchDocumentTree method.
 	FetchDocumentTreeFunc func(ctx context.Context, organizationID string) (document.Summaries, error)
 
+	// FetchMCPClientFunc mocks the FetchMCPClient method.
+	FetchMCPClientFunc func(ctx context.Context, userID string, clientID string) (*mcpCore.Client, error)
+
 	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
 	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
 
@@ -71,6 +82,9 @@ type DBMock struct {
 
 	// FetchUserAccessGroupIDsFunc mocks the FetchUserAccessGroupIDs method.
 	FetchUserAccessGroupIDsFunc func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error)
+
+	// MarkMCPClientUsedFunc mocks the MarkMCPClientUsed method.
+	MarkMCPClientUsedFunc func(ctx context.Context, userID string, clientID string, usedAt time.Time) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -108,6 +122,15 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchMCPClient holds details about calls to the FetchMCPClient method.
+		FetchMCPClient []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// ClientID is the clientID argument value.
+			ClientID string
+		}
 		// FetchOrganizationMemberRole holds details about calls to the FetchOrganizationMemberRole method.
 		FetchOrganizationMemberRole []struct {
 			// Ctx is the ctx argument value.
@@ -135,14 +158,27 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// MarkMCPClientUsed holds details about calls to the MarkMCPClientUsed method.
+		MarkMCPClientUsed []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// ClientID is the clientID argument value.
+			ClientID string
+			// UsedAt is the usedAt argument value.
+			UsedAt time.Time
+		}
 	}
 	lockCanManageResource           sync.RWMutex
 	lockFetchAccessIndex            sync.RWMutex
 	lockFetchDocumentRules          sync.RWMutex
 	lockFetchDocumentTree           sync.RWMutex
+	lockFetchMCPClient              sync.RWMutex
 	lockFetchOrganizationMemberRole sync.RWMutex
 	lockFetchSubtreeAccess          sync.RWMutex
 	lockFetchUserAccessGroupIDs     sync.RWMutex
+	lockMarkMCPClientUsed           sync.RWMutex
 }
 
 // CanManageResource calls CanManageResourceFunc.
@@ -317,6 +353,50 @@ func (mock *DBMock) FetchDocumentTreeCalls() []struct {
 	return calls
 }
 
+// FetchMCPClient calls FetchMCPClientFunc.
+func (mock *DBMock) FetchMCPClient(ctx context.Context, userID string, clientID string) (*mcpCore.Client, error) {
+	callInfo := struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+	}{
+		Ctx:      ctx,
+		UserID:   userID,
+		ClientID: clientID,
+	}
+	mock.lockFetchMCPClient.Lock()
+	mock.calls.FetchMCPClient = append(mock.calls.FetchMCPClient, callInfo)
+	mock.lockFetchMCPClient.Unlock()
+	if mock.FetchMCPClientFunc == nil {
+		var (
+			clientOut *mcpCore.Client
+			errOut    error
+		)
+		return clientOut, errOut
+	}
+	return mock.FetchMCPClientFunc(ctx, userID, clientID)
+}
+
+// FetchMCPClientCalls gets all the calls that were made to FetchMCPClient.
+// Check the length with:
+//
+//	len(mockedDB.FetchMCPClientCalls())
+func (mock *DBMock) FetchMCPClientCalls() []struct {
+	Ctx      context.Context
+	UserID   string
+	ClientID string
+} {
+	var calls []struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+	}
+	mock.lockFetchMCPClient.RLock()
+	calls = mock.calls.FetchMCPClient
+	mock.lockFetchMCPClient.RUnlock()
+	return calls
+}
+
 // FetchOrganizationMemberRole calls FetchOrganizationMemberRoleFunc.
 func (mock *DBMock) FetchOrganizationMemberRole(ctx context.Context, organizationID string, userID string) (org.Role, error) {
 	callInfo := struct {
@@ -446,5 +526,52 @@ func (mock *DBMock) FetchUserAccessGroupIDsCalls() []struct {
 	mock.lockFetchUserAccessGroupIDs.RLock()
 	calls = mock.calls.FetchUserAccessGroupIDs
 	mock.lockFetchUserAccessGroupIDs.RUnlock()
+	return calls
+}
+
+// MarkMCPClientUsed calls MarkMCPClientUsedFunc.
+func (mock *DBMock) MarkMCPClientUsed(ctx context.Context, userID string, clientID string, usedAt time.Time) error {
+	callInfo := struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+		UsedAt   time.Time
+	}{
+		Ctx:      ctx,
+		UserID:   userID,
+		ClientID: clientID,
+		UsedAt:   usedAt,
+	}
+	mock.lockMarkMCPClientUsed.Lock()
+	mock.calls.MarkMCPClientUsed = append(mock.calls.MarkMCPClientUsed, callInfo)
+	mock.lockMarkMCPClientUsed.Unlock()
+	if mock.MarkMCPClientUsedFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.MarkMCPClientUsedFunc(ctx, userID, clientID, usedAt)
+}
+
+// MarkMCPClientUsedCalls gets all the calls that were made to MarkMCPClientUsed.
+// Check the length with:
+//
+//	len(mockedDB.MarkMCPClientUsedCalls())
+func (mock *DBMock) MarkMCPClientUsedCalls() []struct {
+	Ctx      context.Context
+	UserID   string
+	ClientID string
+	UsedAt   time.Time
+} {
+	var calls []struct {
+		Ctx      context.Context
+		UserID   string
+		ClientID string
+		UsedAt   time.Time
+	}
+	mock.lockMarkMCPClientUsed.RLock()
+	calls = mock.calls.MarkMCPClientUsed
+	mock.lockMarkMCPClientUsed.RUnlock()
 	return calls
 }

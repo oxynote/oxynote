@@ -1137,7 +1137,7 @@ export function createAuth({
 							// the user has any session, so registration must
 							// be open. What a client can actually do is
 							// still gated by the user's consent and the
-							// token scopes.
+							// permissions the user gives it.
 							allowDynamicClientRegistration: true,
 							allowUnauthenticatedClientRegistration: true,
 							// many clients leave out application_type. They

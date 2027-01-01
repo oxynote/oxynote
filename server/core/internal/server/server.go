@@ -37,6 +37,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/email"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/github"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/mcp"
+	mcpClient "github.com/oxynote/oxynote/server/core/internal/server/internal/mcp/client"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/slack"
@@ -144,6 +145,7 @@ type Server struct {
 		email        *email.Handler
 		ai           *assistant.Handler
 		mcp          *mcp.Handler
+		mcpClient    *mcpClient.Handler
 	}
 
 	opts Options
@@ -259,6 +261,7 @@ func NewServer(
 		srv.handlers.mcp = mcpHandler
 	}
 
+	srv.handlers.mcpClient = mcpClient.NewHandler(log, db, assistantMan)
 	srv.handlers.github = github.NewHandler(log, db, githubMan)
 	srv.handlers.slack = slack.NewHandler(log, db, client, slackMan)
 	srv.handlers.notification = notification.NewHandler(log, db, notifier)
@@ -420,6 +423,7 @@ type DB interface {
 	notification.DB
 	datasource.DB
 	mcp.DB
+	mcpClient.DB
 	tag.DB
 	access.DB
 	accessGroup.DB

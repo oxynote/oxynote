@@ -11,29 +11,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"time"
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-)
-
-// OAuth scopes the MCP surface understands. auth-realtime advertises
-// the same three values in its authorization-server metadata.
-const (
-	// ScopeDocumentRead grants the document read tools and all resource
-	// reads.
-	ScopeDocumentRead = "documents:read"
-
-	// ScopeDocumentWrite grants the document write tools.
-	ScopeDocumentWrite = "documents:write"
-
-	// ScopeDataSourceRead grants the data-source tools. Reading an
-	// organisation's documents and querying the databases and metric
-	// stores it connects to are different permissions, so they are
-	// different grants.
-	ScopeDataSourceRead = "data-sources:read"
+	mcpCore "github.com/oxynote/oxynote/server/core/internal/mcp"
 )
 
 // Options configures the MCP surface.
@@ -115,7 +100,7 @@ func NewHandler(
 	)
 
 	h.handler = sdkauth.RequireBearerToken(
-		newVerifier(client, opts.SessionURL),
+		newVerifier(h.log, db, client, opts.SessionURL),
 		&sdkauth.RequireBearerTokenOptions{
 			ResourceMetadataURL: metadataURL,
 		},
@@ -158,7 +143,7 @@ type Manager interface {
 	ToolSet(orgID string, actor document.Actor) *tools.Set
 }
 
-// DB is the persistence surface the MCP resources require. The db
+// DB is the persistence surface the MCP handler requires. The db
 // package's agent satisfies it.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
@@ -168,4 +153,11 @@ type DB interface {
 	// FetchDocumentTree should return all documents for the org as a
 	// nested summary tree. Used to list document resources.
 	FetchDocumentTree(ctx context.Context, organizationID string) (document.Summaries, error)
+
+	// FetchMCPClient should retrieve one MCP client the user approved.
+	FetchMCPClient(ctx context.Context, userID, clientID string) (*mcpCore.Client, error)
+
+	// MarkMCPClientUsed should store when the user's MCP client was last
+	// used.
+	MarkMCPClientUsed(ctx context.Context, userID, clientID string, usedAt time.Time) error
 }

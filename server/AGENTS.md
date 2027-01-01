@@ -37,8 +37,9 @@ Grafana (direct). GitHub and Slack callback URLs point at
   over the assistant's ungated tool registry plus documents as resources.
   JWT bearer tokens come from auth-realtime's `@better-auth/mcp`; each
   request is validated against `GET /api/internal/mcp/session` (JWKS +
-  consent row, so revocation 401s immediately) and scoped by
-  `documents:read`/`documents:write`/`data-sources:read`.
+  consent row, so revocation 401s immediately). The tools it offers
+  follow the client's saved permissions (`internal/mcp`), never the
+  token's scopes.
 
 ## Document storage / Hocuspocus
 

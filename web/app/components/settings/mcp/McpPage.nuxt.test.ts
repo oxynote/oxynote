@@ -11,67 +11,37 @@ import {
 } from "~/composables/api/test-helpers"
 import SettingsDateColumn from "../DateColumn.vue"
 import McpPage from "./McpPage.vue"
+import { makeMCPClient } from "./test-helpers"
 import {
+	clearTeleportedOverlays,
 	findButtonByText,
+	menuItem,
 	settleMutations,
 	stubViewportMatches,
 	t,
 } from "../../test-helpers"
 
-// $authRealtimeAPIClient carries an absolute base url, so its requests
-// match the absolute registration — not the bare path a better-auth call
-// would be matched on.
-const AUTH_REALTIME_BASE = "http://test.local/auth-realtime/api/auth"
-
 vi.mock("vue-sonner", () => ({
 	toast: { custom: vi.fn(), dismiss: vi.fn() },
 }))
 
-function makeConsent(overrides: Partial<OAuthConsent> = {}): OAuthConsent {
-	return {
-		id: "consent1",
-		clientId: "client1",
-		scopes: ["documents:read", "documents:write"],
-		createdAt: "2026-01-02T00:00:00Z",
-		...overrides,
-	}
-}
-
-function seedConsents(consents: OAuthConsent[]) {
-	seedQueryData(["mcp", "consents"], consents)
-}
-
-// the client name lookup fires from a watcher on every mount, so it is
-// registered before the component goes up
-function mockClientName(clientName: string | undefined) {
-	return mockEndpoint(
-		"GET",
-		`${AUTH_REALTIME_BASE}/oauth2/public-client`,
-		() => ({
-			client_id: "client1",
-			client_name: clientName,
-		}),
-	)
-}
-
 // the query cache and the vue-sonner module mock are app-wide singletons
-// every mount in the file shares
+// every mount in the file shares, and the menus are teleported into the
+// shared <body>
 describe("<McpPage>", { concurrent: false }, () => {
 	beforeEach(() => {
+		clearTeleportedOverlays()
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
+		seedQueryData(["mcp", "tools"], [])
 	})
 
-	afterEach(() => {
-		vi.useRealTimers()
-		disposeMockEndpoints()
-	})
+	afterEach(disposeMockEndpoints)
 
 	it("shows the server url the client has to be pointed at", async ({
 		expect,
 	}) => {
-		seedConsents([])
-		const wrapper = await mountPage()
+		const wrapper = await mountPage([])
 
 		expect(wrapper.text()).toContain(t("settings.mcp.endpoint-label"))
 		expect(wrapper.find("code").text()).toContain("/api/mcp")
@@ -80,124 +50,120 @@ describe("<McpPage>", { concurrent: false }, () => {
 	it("says nothing is authorized yet when the list is empty", async ({
 		expect,
 	}) => {
-		seedConsents([])
-		const wrapper = await mountPage()
+		const wrapper = await mountPage([])
 
-		expect(wrapper.text()).toContain(
-			t("settings.mcp.clients-label", { count: 0 }),
-		)
 		expect(wrapper.text()).toContain(t("settings.mcp.no-clients"))
-		expect(revokeButtons(wrapper)).toHaveLength(0)
+		expect(optionButtons(wrapper)).toHaveLength(0)
+	})
+
+	it("shows no client list when it cannot be read", async ({ expect }) => {
+		mockEndpoint("GET", "/api/mcp-clients/self", () => {
+			throw createError({ status: 500 })
+		})
+		const wrapper = await mountSuspended(McpPage)
+		await settleMutations()
+
+		expect(wrapper.text()).not.toContain(t("settings.mcp.clients-label"))
+		expect(wrapper.text()).not.toContain(t("settings.mcp.no-clients"))
 	})
 
 	it("counts the authorized clients in the heading", async ({ expect }) => {
-		mockClientName("Claude Code")
-		seedConsents([makeConsent(), makeConsent({ id: "consent2" })])
-		const wrapper = await mountPage()
+		const wrapper = await mountPage([
+			makeMCPClient(),
+			makeMCPClient({ id: "client2" }),
+		])
 
-		expect(wrapper.text()).toContain(
-			t("settings.mcp.clients-label", { count: 2 }),
-		)
-		expect(revokeButtons(wrapper)).toHaveLength(2)
+		expect(wrapper.get("h3").text()).toBe(`${t("settings.mcp.clients-label")}2`)
+		expect(optionButtons(wrapper)).toHaveLength(2)
 	})
 
-	it("names the client and the scopes it was granted", async ({ expect }) => {
-		mockClientName("Claude Code")
-		seedConsents([makeConsent()])
-		const wrapper = await mountPage()
+	it.for([
+		{
+			name: "the user's name",
+			client: { name: "Laptop" },
+			expected: (): string => "Laptop",
+		},
+		{
+			name: "the registered name",
+			client: {},
+			expected: (): string => "Claude Code",
+		},
+		{
+			name: "a placeholder",
+			client: { registeredName: null },
+			expected: (): string => t("settings.mcp.unknown-client"),
+		},
+	])("calls a client by $name", async ({ client, expected }, { expect }) => {
+		const wrapper = await mountPage([makeMCPClient(client)])
 
-		expect(wrapper.text()).toContain("Claude Code")
-		expect(wrapper.text()).toContain(
-			`${t("settings.mcp.scopes.documents-read")}, ${t("settings.mcp.scopes.documents-write")}`,
-		)
+		expect(wrapper.get(".truncate.text-sm").text()).toBe(expected())
 	})
 
-	it("shows when a client was authorized on a wide screen", async ({
+	it.for([
+		{ level: "read", permissions: MCP_PRESETS.read },
+		{ level: "write", permissions: MCP_PRESETS.write },
+		{
+			level: "custom",
+			permissions: { ...MCP_PRESETS.write, dataSources: "off" as const },
+		},
+	])(
+		"shows the $level level under the name",
+		async ({ level, permissions }, { expect }) => {
+			const wrapper = await mountPage([makeMCPClient({ permissions })])
+
+			expect(
+				wrapper.get(".truncate.text-2sm.text-muted-foreground").text(),
+			).toBe(t(`settings.mcp.permissions.levels.${level}.title`))
+		},
+	)
+
+	it("shows when a client was last used and authorized on a wide screen", async ({
 		expect,
 	}) => {
 		stubViewportMatches(true)
-		mockClientName("Claude Code")
-		const consent = makeConsent()
-		seedConsents([consent])
-		const wrapper = await mountPage()
+		const client = makeMCPClient({ lastUsedAt: "2026-02-03T00:00:00Z" })
+		const wrapper = await mountPage([client])
 
-		expect(
-			wrapper
-				.findComponent(SettingsDateColumn)
-				.findAll("span")
-				.map((line) => line.text()),
-		).toEqual([
-			t("settings.mcp.authorized-label"),
-			shortDate(consent.createdAt),
+		expect(dateColumns(wrapper)).toEqual([
+			[t("settings.mcp.last-used-label"), shortDate("2026-02-03T00:00:00Z")],
+			[t("settings.mcp.authorized-label"), shortDate(client.authorizedAt)],
 		])
 	})
 
-	it("leaves the authorization date out on a narrow screen", async ({
-		expect,
-	}) => {
+	it("says so when a client was never used", async ({ expect }) => {
+		stubViewportMatches(true)
+		const wrapper = await mountPage([makeMCPClient()])
+
+		expect(dateColumns(wrapper)[0]).toEqual([
+			t("settings.mcp.last-used-label"),
+			t("settings.mcp.never-used"),
+		])
+	})
+
+	it("leaves the dates out on a narrow screen", async ({ expect }) => {
 		stubViewportMatches(false)
-		mockClientName("Claude Code")
-		seedConsents([makeConsent()])
-		const wrapper = await mountPage()
+		const wrapper = await mountPage([makeMCPClient()])
 
-		expect.soft(revokeButtons(wrapper)).toHaveLength(1)
-		expect.soft(wrapper.findComponent(SettingsDateColumn).exists()).toBe(false)
+		expect.soft(optionButtons(wrapper)).toHaveLength(1)
+		expect.soft(dateColumns(wrapper)).toHaveLength(0)
 	})
 
-	it("falls back to a placeholder when the client name cannot be read", async ({
-		expect,
-	}) => {
-		// an h3 error fails the request without dumping a stack to stderr
-		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/public-client`, () => {
-			throw createError({ status: 500 })
-		})
-		seedConsents([makeConsent()])
-		const wrapper = await mountPage()
+	it.for([
+		{ option: "update", event: "mcp-client-update" },
+		{ option: "remove", event: "mcp-client-removal" },
+	])(
+		"asks for the client's $option from its menu",
+		async ({ option, event }, { expect }) => {
+			const client = makeMCPClient()
+			const wrapper = await mountPage([client])
 
-		expect(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
-	})
+			await optionButtons(wrapper)[0]?.trigger("click")
+			menuItem(t(`settings.mcp.options.${option}`)).click()
+			await nextTick()
 
-	it("falls back to a placeholder when the client has no name", async ({
-		expect,
-	}) => {
-		// the lookup succeeds but the client registered without a name, so
-		// there is nothing to show but the fallback
-		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/public-client`, () => ({
-			client_id: "client1",
-		}))
-		seedConsents([makeConsent()])
-		const wrapper = await mountPage()
-
-		expect(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
-	})
-
-	it("names the data-sources scope", async ({ expect }) => {
-		mockClientName("Claude Code")
-		seedConsents([makeConsent({ scopes: ["data-sources:read"] })])
-		const wrapper = await mountPage()
-
-		expect(wrapper.text()).toContain(t("settings.mcp.scopes.data-sources-read"))
-	})
-
-	it("names the offline-access scope", async ({ expect }) => {
-		mockClientName("Claude Code")
-		seedConsents([makeConsent({ scopes: ["offline_access"] })])
-		const wrapper = await mountPage()
-
-		expect(wrapper.text()).toContain(t("settings.mcp.scopes.offline-access"))
-	})
-
-	it("shows an unrecognised scope verbatim rather than dropping it", async ({
-		expect,
-	}) => {
-		mockClientName("Claude Code")
-		seedConsents([makeConsent({ scopes: ["documents:read", "wibble"] })])
-		const wrapper = await mountPage()
-
-		expect(wrapper.text()).toContain(
-			`${t("settings.mcp.scopes.documents-read")}, wibble`,
-		)
-	})
+			expect(wrapper.emitted(event)).toEqual([[client]])
+		},
+	)
 
 	it("puts the server url on the clipboard and says so on the button", async ({
 		expect,
@@ -205,9 +171,8 @@ describe("<McpPage>", { concurrent: false }, () => {
 		const writeText = vi
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
-		seedConsents([])
 
-		const wrapper = await mountPage()
+		const wrapper = await mountPage([])
 		await findButtonByText(
 			wrapper,
 			t("settings.mcp.copy-button-screen-reader-hint"),
@@ -219,104 +184,25 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect(copyButton(wrapper).text()).toBe(t("settings.mcp.copied"))
 		expect(toast.custom).toHaveBeenCalledTimes(0)
 	})
-
-	it("shows no client list for the first second of a slow name lookup", async ({
-		expect,
-	}) => {
-		mockEndpoint(
-			"GET",
-			`${AUTH_REALTIME_BASE}/oauth2/public-client`,
-			// never answers, so the lookup stays in flight
-			() => new Promise<never>(() => undefined),
-		)
-		seedConsents([makeConsent()])
-		const wrapper = await mountSuspended(McpPage)
-
-		expect.soft(wrapper.text()).not.toContain(t("settings.mcp.no-clients"))
-		expect.soft(wrapper.text()).not.toContain(t("settings.mcp.unknown-client"))
-		expect.soft(revokeButtons(wrapper)).toHaveLength(0)
-	})
-
-	it("shows the client list with the fallback name once a slow lookup has taken a second", async ({
-		expect,
-	}) => {
-		mockEndpoint(
-			"GET",
-			`${AUTH_REALTIME_BASE}/oauth2/public-client`,
-			// never answers, so the lookup stays in flight
-			() => new Promise<never>(() => undefined),
-		)
-		seedConsents([makeConsent()])
-		vi.useFakeTimers()
-		const wrapper = await mountSuspended(McpPage)
-		await vi.advanceTimersByTimeAsync(1000)
-
-		expect.soft(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
-		expect.soft(revokeButtons(wrapper)).toHaveLength(1)
-	})
-
-	it("revokes the client whose row was acted on", async ({ expect }) => {
-		mockClientName("Claude Code")
-		const revocations = mockEndpoint(
-			"POST",
-			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
-			() => ({}),
-		)
-
-		seedConsents([makeConsent()])
-		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [])
-
-		const wrapper = await mountPage()
-		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
-		await settleMutations()
-
-		expect(revocations).toHaveLength(1)
-		expect(revocations[0]?.body).toEqual({ id: "consent1" })
-		expect(toast.custom).toHaveBeenCalledTimes(0)
-	})
-
-	it("reports a revoke the server refused", async ({ expect }) => {
-		mockClientName("Claude Code")
-		const revocations = mockEndpoint(
-			"POST",
-			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
-			() => {
-				throw createError({ status: 500 })
-			},
-		)
-		seedConsents([makeConsent()])
-		// the mutation invalidates the list whether it succeeded or not, so
-		// the refetch needs an answer either way
-		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [
-			makeConsent(),
-		])
-
-		const wrapper = await mountPage()
-		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
-		await settleMutations()
-		await settleMutations()
-
-		expect(revocations).toHaveLength(1)
-
-		// the row stays: nothing was revoked, so nothing should look like it
-		expect(revokeButtons(wrapper)).toHaveLength(1)
-		expect(toast.custom).toHaveBeenCalledTimes(1)
-	})
 })
 
-// the client list shows once every client name lookup has settled
-async function mountPage() {
+async function mountPage(clients: MCPClient[]) {
+	seedQueryData(["mcp", "clients"], clients)
 	const wrapper = await mountSuspended(McpPage)
 	await settleMutations()
 
 	return wrapper
 }
 
-// each client row holds exactly one revoke button
-function revokeButtons(wrapper: VueWrapper) {
+// each client row holds exactly one menu button
+function optionButtons(wrapper: VueWrapper) {
+	return wrapper.findAll("[data-slot='dropdown-menu-trigger']")
+}
+
+function dateColumns(wrapper: VueWrapper) {
 	return wrapper
-		.findAll("button")
-		.filter((button) => button.text() === t("settings.mcp.revoke"))
+		.findAllComponents(SettingsDateColumn)
+		.map((column) => column.findAll("span").map((line) => line.text()))
 }
 
 // the copy button is the one inside the server url box
@@ -324,6 +210,6 @@ function copyButton(wrapper: VueWrapper) {
 	return wrapper.get("code + button")
 }
 
-function shortDate(date: string | Date) {
+function shortDate(date: string) {
 	return runInApp(() => useNuxtApp().$i18n.d(new Date(date), "short"))
 }

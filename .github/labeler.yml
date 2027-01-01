@@ -181,6 +181,7 @@ assistant-mcp:
           - web/app/composables/api/useMCPAPI.ts
           - web/app/utils/api/{ai,mcp}.ts
           - server/core/internal/**/{assistant,mcp}/**
+          - server/core/internal/db/mcp_client*
           - server/auth-realtime/src/operations*
           - docs/ai.md
           - e2e/*/mcp*

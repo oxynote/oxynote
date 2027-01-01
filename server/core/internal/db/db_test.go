@@ -1066,6 +1066,65 @@ func Test_migrateDocumentActivityData(t *testing.T) {
 	assert.Equal(t, []xid.ID{c.ID}, ids)
 }
 
+func Test_migrateOAuthConsentPermissions(t *testing.T) {
+	db := prepTempDB(t)
+	_, users := prepAccessGroupOrganization(t, db, 1)
+
+	_, err := db.migrations.DownTo(t.Context(), 32)
+	require.NoError(t, err)
+
+	insert := func(id, scopes string) {
+		_, err = db.sql.Exec("INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ($1, $1, '[]')", id)
+		require.NoError(t, err)
+
+		_, err = db.sql.Exec(
+			"INSERT INTO oauth_consents (id, client_id, fk_user_id, scopes) VALUES ($1, $1, $2, $3)",
+			id,
+			users[0],
+			scopes,
+		)
+		require.NoError(t, err)
+
+		_, err = db.sql.Exec(
+			"INSERT INTO oauth_refresh_tokens (id, token, client_id, fk_user_id, scopes) VALUES ($1, $1, $1, $2, $3)",
+			id,
+			users[0],
+			scopes,
+		)
+		require.NoError(t, err)
+	}
+
+	insert("full", `["documents:read","documents:write","data-sources:read","offline_access"]`)
+	insert("read", `["documents:read"]`)
+	insert("read and query", `["documents:read","data-sources:read"]`)
+	insert("query", `["data-sources:read"]`)
+
+	_, err = db.migrations.Up(t.Context())
+	require.NoError(t, err)
+
+	for _, table := range []string{"oauth_consents", "oauth_refresh_tokens"} {
+		var ids []string
+		require.NoError(t, db.sql.Select(&ids, "SELECT id FROM "+table+" ORDER BY id"))
+		assert.Equal(t, []string{"full", "read", "read and query"}, ids, table)
+	}
+
+	// a consent given after the migration starts restricted.
+	insert("new", `["documents:read","documents:write","data-sources:read"]`)
+
+	restricted := `{"documents": "read", "tags": "read", "variables": "read", "hooks": "read", "dataSources": "off"}`
+
+	for id, want := range map[string]string{
+		"full":           `{"documents": "write", "tags": "write", "variables": "write", "hooks": "write", "dataSources": "read"}`,
+		"read":           restricted,
+		"read and query": `{"documents": "read", "tags": "read", "variables": "read", "hooks": "read", "dataSources": "read"}`,
+		"new":            restricted,
+	} {
+		var got string
+		require.NoError(t, db.sql.Get(&got, "SELECT permissions FROM oauth_consents WHERE id = $1", id))
+		assert.JSONEq(t, want, got, id)
+	}
+}
+
 // prepMemberRole stores a role on a member as it is, even one the
 // migrations have since renamed.
 func prepMemberRole(t *testing.T, db *DB, organizationID, userID, role string) {

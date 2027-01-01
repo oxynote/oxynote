@@ -4,9 +4,13 @@ import {
 	clearQueryCache,
 	disposeMockEndpoints,
 	mockEndpoint,
+	seedQueryData,
 } from "~/composables/api/test-helpers"
 import ActionModal from "./ActionModal.vue"
 import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
+import McpClientRemovalAction from "./mcp/McpClientRemovalAction.vue"
+import McpClientUpdateAction from "./mcp/McpClientUpdateAction.vue"
+import { makeMCPClient } from "./mcp/test-helpers"
 import type { OrganizationMember } from "./members/workspace"
 import TeamCreationAction from "./teams/TeamCreationAction.vue"
 import TeamDeletionAction from "./teams/TeamDeletionAction.vue"
@@ -296,12 +300,33 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		},
 	)
 
-	it.for(["data-source-creation", "data-source-update", "data-source-removal"])(
-		"renders nothing for %s without a target",
-		async (action, { expect }) => {
-			await mountModal({ modelValue: action, opts: null })
+	it.for([
+		"data-source-creation",
+		"data-source-update",
+		"data-source-removal",
+		"mcp-client-update",
+		"mcp-client-removal",
+	])("renders nothing for %s without a target", async (action, { expect }) => {
+		await mountModal({ modelValue: action, opts: null })
 
-			expect(dialogText()).toBe("")
+		expect(dialogText()).toBe("")
+	})
+
+	it.for([
+		{ action: "mcp-client-update", component: McpClientUpdateAction },
+		{ action: "mcp-client-removal", component: McpClientRemovalAction },
+	])(
+		"hands the picked client to the $action form",
+		async ({ action, component }, { expect }) => {
+			seedQueryData(["mcp", "clients"], [])
+			seedQueryData(["mcp", "tools"], [])
+			const client = makeMCPClient()
+			const wrapper = await mountModal({ modelValue: action, opts: client })
+
+			expect(dialogText()).toContain(
+				t(`settings.action-modals.${action}.title`),
+			)
+			expect(wrapper.findComponent(component).props()).toEqual({ client })
 		},
 	)
 

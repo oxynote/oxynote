@@ -12,6 +12,8 @@ import {
 import BaseModal from "./BaseModal.vue"
 import DataSourcesPage from "./data-sources/DataSourcesPage.vue"
 import GeneralPage from "./general/GeneralPage.vue"
+import McpPage from "./mcp/McpPage.vue"
+import { makeMCPClient } from "./mcp/test-helpers"
 import MembersPage from "./members/MembersPage.vue"
 import ProfilePage from "./profile/ProfilePage.vue"
 import TeamsPage from "./teams/TeamsPage.vue"
@@ -391,6 +393,24 @@ describe("<BaseModal>", { concurrent: false }, () => {
 				t("settings.action-modals.data-source-removal.title.prometheus"),
 			)
 		})
+
+		it.for(["mcp-client-update", "mcp-client-removal"])(
+			"opens the %s action for the picked client",
+			async (action, { expect }) => {
+				seedQueryData(["mcp", "clients"], [])
+				seedQueryData(["mcp", "tools"], [])
+				const wrapper = await mountModal()
+				navRow(t("settings.mcp.title")).click()
+				await nextTick()
+
+				emitFrom(wrapper, McpPage, action, makeMCPClient())
+				await nextTick()
+
+				expect(dialogText()).toContain(
+					t(`settings.action-modals.${action}.title`),
+				)
+			},
+		)
 
 		it("opens the team creation action from the teams page", async ({
 			expect,

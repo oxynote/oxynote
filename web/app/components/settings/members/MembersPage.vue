@@ -80,6 +80,14 @@ const lists = computed(() => [
 		: []),
 ])
 
+const roleOptions = computed(() =>
+	ROLES.map((role) => ({
+		value: role,
+		label: t(`general.member-roles.${role}`),
+		description: t(`general.member-role-descriptions.${role}`),
+	})),
+)
+
 function handleMemberDelete(member: OrganizationMember) {
 	emit("member-removal", member)
 }
@@ -246,43 +254,13 @@ async function copyEmail(member: OrganizationMember) {
 								:date="member.createdAt"
 							/>
 							<div v-if="isDesktop" class="w-18">
-								<ShadcnUiSelect
+								<SettingsInlineSelect
 									v-if="canChangeRole(member)"
+									:label="$t(`general.member-roles.${member.role}`)"
 									:model-value="member.role"
+									:options="roleOptions"
 									@update:model-value="changeMemberRole(member, $event)"
-								>
-									<ShadcnUiSelectTrigger disable-default-styles as-child>
-										<ShadcnUiButton
-											variant="ghost-plain"
-											size="custom"
-											class="gap-0.5 text-2sm text-foreground"
-										>
-											{{ $t(`general.member-roles.${member.role}`) }}
-											<Icon
-												name="lucide:chevron-down"
-												class="size-3.5 translate-y-0.25 text-muted-foreground"
-											/>
-										</ShadcnUiButton>
-									</ShadcnUiSelectTrigger>
-									<ShadcnUiSelectContent inside-modal class="max-w-72">
-										<ShadcnUiSelectItem
-											v-for="role in ROLES"
-											:key="role"
-											:value="role"
-										>
-											<div
-												class="flex min-w-0 flex-col gap-0.5 whitespace-normal"
-											>
-												<span class="text-2sm text-popover-foreground">
-													{{ $t(`general.member-roles.${role}`) }}
-												</span>
-												<span class="text-xs text-muted-foreground">
-													{{ $t(`general.member-role-descriptions.${role}`) }}
-												</span>
-											</div>
-										</ShadcnUiSelectItem>
-									</ShadcnUiSelectContent>
-								</ShadcnUiSelect>
+								/>
 								<span v-else class="text-2sm font-medium">
 									{{ $t(`general.member-roles.${member.role}`) }}
 								</span>
