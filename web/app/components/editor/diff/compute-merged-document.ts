@@ -7,6 +7,8 @@ import { expandInlineDiffs } from "./inline-diff-expansion"
 import { removedAfterGrid, withGridPlaces } from "./grid-place"
 import { BLOCK_GRID_NAMES } from "~/components/editor/blocks/grid/utils"
 import { TABLE_NAME } from "~/components/editor/blocks/node-names"
+import { COMMENT_MARK_NAME } from "~/components/editor/mark-names"
+import { NODE_COMMENT_ID_ATTR } from "~/components/editor/attribute-names"
 import { mergeTable } from "./table-merge"
 
 export interface MergeOptions extends HashOptions {
@@ -384,6 +386,27 @@ function unwrapBlock(
 	return cloned
 }
 
+// withoutComments drops the comments of the original document. They belong
+// to its own branch, and one left on a removed block would keep a comment
+// of the draft from being drawn there.
+function withoutComments(node: JSONContent): JSONContent {
+	const result: JSONContent = { ...node }
+
+	if (node.attrs && NODE_COMMENT_ID_ATTR in node.attrs) {
+		result.attrs = { ...node.attrs, [NODE_COMMENT_ID_ATTR]: null }
+	}
+
+	if (node.marks) {
+		result.marks = node.marks.filter((mark) => mark.type !== COMMENT_MARK_NAME)
+	}
+
+	if (node.content) {
+		result.content = node.content.map(withoutComments)
+	}
+
+	return result
+}
+
 /**
  * compute a merged document from original and modified JSON documents.
  * the result contains all blocks from both versions in document order,
@@ -403,7 +426,7 @@ export function computeMergedDocument(
 ): MergedResult {
 	const opts = { ...DEFAULT_MERGE_OPTIONS, ...options }
 	const mergedContent = mergeBlocks(
-		withGridPlaces(original),
+		withGridPlaces(withoutComments(original)),
 		withGridPlaces(modified),
 		opts,
 	)

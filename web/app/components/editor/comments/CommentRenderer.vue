@@ -22,10 +22,11 @@ import LinkBubbleMenu from "../link/LinkBubbleMenu.vue"
 import { defaultContentPlaceholder } from "../placeholder"
 import { CodeBlockInputRule } from "../input-utils"
 import {
+	deletedTextAnchors,
 	findCommentMarkAtPos,
 	findCommentMarkById,
-	mergedOffsetToOriginalOffset,
 	reinjectDeletedContentMarks,
+	removeDeletedContentMarks,
 	type CommentAttrs,
 } from "./comment-mark"
 import { isChangeOrigin } from "@tiptap/extension-collaboration"
@@ -37,13 +38,9 @@ import {
 	reinjectDeletedContentNodeComments,
 	type NodeCommentMatch,
 } from "./node-comment-extension"
-import {
-	COMMENT_MARK_NAME,
-	DIFF_TEXT_ADDED_MARK_NAME,
-	DIFF_TEXT_REMOVED_MARK_NAME,
-} from "../mark-names"
+import { COMMENT_MARK_NAME, DIFF_TEXT_REMOVED_MARK_NAME } from "../mark-names"
 import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
-import { DiffStatus, segmentSelectionByDiffStatus } from "../diff/position-map"
+import { DiffStatus, segmentTextByDiffStatus } from "../diff/position-map"
 import type { PositionMap } from "../diff/position-map"
 import type {
 	DocumentCommentDiffDeletionContext,
@@ -179,6 +176,10 @@ const recentlyClosedNodeCommentIds = ref<string[]>([]) // needed to prevent imme
 // overwrite the pending marks before updateNewSelectedCommentId
 // can replace them with the real server ID.
 let savingDiffComment = false
+// where the new comment sits in removed content. It is taken when the
+// comment starts, because a rebuild of the diff drops the mark of an
+// unsaved comment from removed content.
+let newDeletionContext: DocumentCommentDiffDeletionContext | undefined
 const savedContentEditorSelection = ref<{ from: number; to: number } | null>(
 	null,
 )
@@ -468,6 +469,37 @@ watchImmediate(
 			props.diffContext.positionMap,
 			comments,
 		)
+	},
+)
+
+// a teammate can resolve or delete a comment while the diff is open. The
+// draft holds no mark for removed content, so the diff has to drop the
+// highlight itself.
+watch(
+	() => fetchComments.state.value.data,
+	(comments, oldComments) => {
+		if (!props.diffContext || !comments || !oldComments) {
+			return
+		}
+
+		const { diffEditor } = props.diffContext
+		const ids = new Set(comments.map((comment) => comment.id))
+
+		for (const { id, diffDeletionContext } of oldComments) {
+			if (ids.has(id)) {
+				continue
+			}
+
+			if (diffDeletionContext?.textAnchors?.length) {
+				removeDeletedContentMarks(diffEditor, id)
+			} else if (diffDeletionContext) {
+				deleteCommentFromEditor(diffEditor, id, false, true)
+			}
+
+			if (selectedComment.value?.id === id) {
+				closePopover()
+			}
+		}
 	},
 )
 
@@ -776,6 +808,7 @@ async function addNewComment(pos: number | "text-selection") {
 
 	const pendingId = createPendingCommentId(userData.value.id)
 	activePendingId.value = pendingId
+	newDeletionContext = undefined
 
 	if (pos === "text-selection") {
 		if (isDiffMode.value) {
@@ -849,11 +882,7 @@ function updateNewSelectedCommentId(serverComment: DocumentComment) {
 				true,
 			)
 
-			const hasExistingContent =
-				!isRemovedDiffPosition(selectedComment.value.textComment.from) ||
-				!isRemovedDiffPosition(selectedComment.value.textComment.to)
-
-			if (hasExistingContent) {
+			if (findCommentMarkById(props.contentEditor.state, pendingId)) {
 				props.diffContext.suppressNextRecompute()
 				props.contentEditor.commands.updateCommentMarkId(pendingId, newId)
 			}
@@ -890,7 +919,7 @@ function updateNewSelectedCommentId(serverComment: DocumentComment) {
 				true,
 			)
 
-			if (!isRemovedDiffPosition(selectedComment.value.nodeComment.pos)) {
+			if (findNodeCommentById(props.contentEditor.state, pendingId)) {
 				props.diffContext.suppressNextRecompute()
 				props.contentEditor.commands.updateNodeCommentId(pendingId, newId)
 			}
@@ -912,121 +941,6 @@ function updateNewSelectedCommentId(serverComment: DocumentComment) {
 	}
 }
 
-// recompute the diff deletion context from the current editor state
-// and position map.
-function computeDiffDeletionContext():
-	DocumentCommentDiffDeletionContext | undefined {
-	if (!isDiffMode.value || !selectedComment.value || !props.diffContext) {
-		return undefined
-	}
-
-	if (selectedComment.value.nodeComment) {
-		const pos = selectedComment.value.nodeComment.pos
-		if (isRemovedDiffPosition(pos)) {
-			return {}
-		}
-	} else if (selectedComment.value.textComment) {
-		const { from, to } = selectedComment.value.textComment
-
-		const diffState = props.diffContext.diffEditor.state
-
-		const segments = segmentSelectionByDiffStatus(
-			props.diffContext.positionMap,
-			from,
-			to,
-			diffState.doc,
-			{
-				removed: diffState.schema.marks[DIFF_TEXT_REMOVED_MARK_NAME],
-				added: diffState.schema.marks[DIFF_TEXT_ADDED_MARK_NAME],
-			},
-		)
-		const removedSegments = segments.filter(
-			(s) => s.status === DiffStatus.Removed,
-		)
-
-		if (removedSegments.length > 0) {
-			const diffDoc = diffState.doc
-
-			return {
-				textAnchors: removedSegments.flatMap((seg) => {
-					// resolve the actual node that carries the diff status.
-					// for top-level nodes this matches the position map entry;
-					// for nested nodes (inside unwrapped/transparent parents)
-					// this is the real textblock, not the top-level wrapper.
-					const $from = diffDoc.resolve(seg.from)
-					const $to = diffDoc.resolve(seg.to)
-
-					let diffNode: PMNode | null = null
-					let diffNodeStart = 0
-
-					for (let d = $from.depth; d >= 1; d--) {
-						const n = $from.node(d)
-						if (n.attrs.diffStatus) {
-							diffNode = n
-							diffNodeStart = $from.before(d)
-							break
-						}
-					}
-
-					if (!diffNode) {
-						return []
-					}
-
-					const uid = diffNode.attrs.uid as string | undefined
-					if (!uid) {
-						return []
-					}
-
-					const rawFrom = seg.from - diffNodeStart
-					const rawTo = $to.pos - diffNodeStart
-
-					if (diffNode.attrs.diffStatus === DiffStatus.Modified) {
-						// inline-expanded node: convert merged-doc offsets
-						// to original-text offsets for stability across
-						// diff recomputes.
-						// snap flags are set when there is a non-removed
-						// segment on the corresponding side — those carry
-						// source-editor marks that the reinjected textAnchor
-						// mark needs to stay continuous with.
-						const snapFrom = segments.some(
-							(s) =>
-								s.nodeUid === seg.nodeUid &&
-								s.status !== DiffStatus.Removed &&
-								s.to <= seg.from,
-						)
-						const snapTo = segments.some(
-							(s) =>
-								s.nodeUid === seg.nodeUid &&
-								s.status !== DiffStatus.Removed &&
-								s.from >= seg.to,
-						)
-
-						return [
-							{
-								nodeUid: uid,
-								fromOffset: mergedOffsetToOriginalOffset(diffNode, rawFrom),
-								toOffset: mergedOffsetToOriginalOffset(diffNode, rawTo),
-								...(snapFrom ? { snapFrom: true } : {}),
-								...(snapTo ? { snapTo: true } : {}),
-							},
-						]
-					}
-
-					return [
-						{
-							nodeUid: uid,
-							fromOffset: rawFrom,
-							toOffset: rawTo,
-						},
-					]
-				}),
-			}
-		}
-	}
-
-	return undefined
-}
-
 async function saveComment() {
 	if (
 		!editorStore.activeDocumentId ||
@@ -1045,13 +959,13 @@ async function saveComment() {
 		getCommentAnchorBlockId() || loadedComment.value?.anchorBlockId || ""
 
 	try {
-		const diffDeletionContext = computeDiffDeletionContext()
-
 		const req: DocumentCommentCreateRequest = {
 			content: content,
 			anchorBlockID: anchorBlockId,
 			branchId: editorStore.activeBranchId,
-			...(diffDeletionContext ? { diffDeletionContext } : {}),
+			...(newDeletionContext
+				? { diffDeletionContext: newDeletionContext }
+				: {}),
 		}
 
 		if (isDiffMode.value) {
@@ -1717,18 +1631,14 @@ async function addNewDiffTextComment(pendingCommentId: string) {
 		return
 	}
 
-	const segments = segmentSelectionByDiffStatus(
-		props.diffContext.positionMap,
-		from,
-		to,
-		diffState.doc,
-		{
-			removed: diffState.schema.marks[DIFF_TEXT_REMOVED_MARK_NAME],
-			added: diffState.schema.marks[DIFF_TEXT_ADDED_MARK_NAME],
-		},
-	)
+	const segments = segmentTextByDiffStatus(diffState.doc, from, to)
 	if (segments.length === 0) {
 		return
+	}
+
+	const textAnchors = deletedTextAnchors(segments)
+	if (textAnchors.length > 0) {
+		newDeletionContext = { textAnchors }
 	}
 
 	const existingSegments = segments.filter(
@@ -1773,10 +1683,7 @@ async function addNewDiffTextComment(pendingCommentId: string) {
 		}
 	}
 
-	await selectComment({
-		textComment: true,
-		pos: from,
-	})
+	await selectComment({ textComment: true, id: pendingCommentId })
 }
 
 /**
@@ -1838,6 +1745,9 @@ async function addNewDiffNodeComment(pos: number, pendingCommentId: string) {
 	}
 
 	const removed = isRemovedDiffPosition(pos)
+	if (removed) {
+		newDeletionContext = {}
+	}
 
 	const node = props.diffContext.diffEditor.state.doc.nodeAt(pos)
 	if (!node) {

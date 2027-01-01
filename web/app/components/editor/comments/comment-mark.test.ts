@@ -2,28 +2,30 @@ import { EditorState, TextSelection } from "@tiptap/pm/state"
 import { describe, it, vi } from "vitest"
 import {
 	CommentMark,
+	deletedTextAnchors,
 	deletePendingCommentMarks,
 	findCommentMarkAtPos,
 	findCommentMarkById,
-	mergedOffsetToOriginalOffset,
 	reinjectDeletedContentMarks,
 	type CommentMarkStorage,
 } from "./comment-mark"
 import { COMMENT_MARK_NAME } from "../mark-names"
+import { startOfText } from "../test-helpers"
 import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
-import { DiffStatus } from "../diff/position-map"
+import { DiffStatus, segmentTextByDiffStatus } from "../diff/position-map"
 import {
 	added,
 	commented,
 	commentedAdded,
 	commentShape,
 	doc,
-	hardBreak,
 	makeComment,
 	makeEditor,
 	paragraph,
+	removed,
 	runCommand,
 	text,
+	wrapper,
 } from "./test-helpers"
 
 // the tested commands only read this.name and this.storage, so a
@@ -438,6 +440,23 @@ describe("deletePendingCommentMarks", () => {
 		expect(onDelete).toHaveBeenCalledWith("pending-u1-1")
 	})
 
+	it("keeps a saved comment that the pending one overlaps", ({ expect }) => {
+		const both = commented("both", "c1")
+		const pendingMark = commented("x", "pending-u1-1").marks
+		const { editor, state } = makeEditor(
+			doc(
+				paragraph(
+					null,
+					commented("saved ", "c1"),
+					both.mark([...both.marks, ...pendingMark]),
+				),
+			),
+		)
+		deletePendingCommentMarks(editor, "u1")
+
+		expect(commentShape(state().doc)).toEqual([["saved both", "c1"]])
+	})
+
 	it("keeps the excluded pending mark", ({ expect }) => {
 		const { editor, state } = makeEditor(
 			doc(
@@ -482,37 +501,72 @@ describe("deletePendingCommentMarks", () => {
 	})
 })
 
-describe("mergedOffsetToOriginalOffset", () => {
-	// merged text "abcXYde" where "XY" is added: the original text is
-	// "abcde", so offsets inside or right after the added run collapse
-	// to the position after "abc"
-	const node = paragraph(null, text("abc"), added("XY"), text("de"))
+describe("deletedTextAnchors", () => {
+	it("anchors removed text to its own textblock inside removed wrappers", ({
+		expect,
+	}) => {
+		const document = doc(
+			wrapper(
+				{ uid: "w1", diffStatus: DiffStatus.Removed },
+				paragraph({ uid: "p1" }, text("one")),
+				paragraph({ uid: "p2" }, text("deleted text")),
+			),
+		)
+		const from = startOfText(document, "deleted text")
 
-	it.for([
-		[1, 1],
-		[2, 2],
-		[4, 4],
-		[5, 4],
-		[6, 4],
-		[7, 5],
-		[8, 6],
-	])(
-		"maps merged offset %i to original offset %i",
-		([merged, expected], { expect }) => {
-			expect(mergedOffsetToOriginalOffset(node, merged ?? 0)).toBe(expected)
-		},
-	)
+		expect(
+			deletedTextAnchors(segmentTextByDiffStatus(document, from, from + 7)),
+		).toEqual([{ nodeUid: "p2", fromOffset: 1, toOffset: 8 }])
+	})
 
-	it("counts a non-text child in both coordinate systems", ({ expect }) => {
-		const withBreak = paragraph(
-			null,
-			text("ab"),
-			hardBreak(),
-			added("XY"),
-			text("cd"),
+	it("counts the offsets without the added text before them", ({ expect }) => {
+		const document = doc(
+			paragraph(
+				{ uid: "m1", diffStatus: DiffStatus.Modified },
+				text("abc"),
+				added("XYZ"),
+				text("de"),
+				removed("old"),
+			),
+		)
+		const from = startOfText(document, "old")
+
+		expect(
+			deletedTextAnchors(segmentTextByDiffStatus(document, from, from + 3)),
+		).toEqual([{ nodeUid: "m1", fromOffset: 6, toOffset: 9 }])
+	})
+
+	it("snaps only to kept and added text of the same block", ({ expect }) => {
+		const document = doc(
+			paragraph({ uid: "p1" }, text("before")),
+			paragraph(
+				{ uid: "m1", diffStatus: DiffStatus.Modified },
+				removed("old"),
+				added("new"),
+			),
 		)
 
-		expect(mergedOffsetToOriginalOffset(withBreak, 6)).toBe(4)
+		expect(
+			deletedTextAnchors(
+				segmentTextByDiffStatus(document, 0, document.content.size),
+			),
+		).toEqual([{ nodeUid: "m1", fromOffset: 1, toOffset: 4, snapTo: true }])
+	})
+
+	it("returns no anchors without removed text", ({ expect }) => {
+		const document = doc(
+			paragraph(
+				{ uid: "m1", diffStatus: DiffStatus.Modified },
+				text("kept"),
+				added("new"),
+			),
+		)
+
+		expect(
+			deletedTextAnchors(
+				segmentTextByDiffStatus(document, 0, document.content.size),
+			),
+		).toEqual([])
 	})
 })
 
@@ -544,6 +598,66 @@ describe("reinjectDeletedContentMarks", () => {
 		])
 		expect(dispatched).toHaveLength(1)
 		expect(dispatched[0]?.getMeta(DIFF_COMMENT_TX_META)).toBe(true)
+	})
+
+	it("re-applies a mark to a block inside a removed one", ({ expect }) => {
+		const { editor, state } = makeEditor(
+			doc(
+				wrapper(
+					{ uid: "w1", diffStatus: DiffStatus.Removed },
+					paragraph({ uid: "p1" }, text("deleted text")),
+				),
+				paragraph({ uid: "p2" }, text("kept")),
+			),
+		)
+		const comments = [
+			makeComment({
+				id: "c1",
+				diffDeletionContext: {
+					textAnchors: [{ nodeUid: "p1", fromOffset: 1, toOffset: 8 }],
+				},
+			}),
+			makeComment({
+				id: "c2",
+				diffDeletionContext: {
+					textAnchors: [{ nodeUid: "p2", fromOffset: 1, toOffset: 5 }],
+				},
+			}),
+		]
+		reinjectDeletedContentMarks(editor, [], comments)
+
+		expect(commentShape(state().doc)).toEqual([
+			["deleted", "c1"],
+			[" text", null],
+			["kept", null],
+		])
+	})
+
+	// comments saved before the anchors named the textblock itself name the
+	// outermost removed block, with the offset counted from its start
+	it("re-applies a mark from an anchor on the block around the text", ({
+		expect,
+	}) => {
+		const { editor, state } = makeEditor(
+			doc(
+				wrapper(
+					{ uid: "w1", diffStatus: DiffStatus.Removed },
+					paragraph({ uid: "p1" }, text("deleted text")),
+				),
+			),
+		)
+		const comment = makeComment({
+			id: "c1",
+			diffDeletionContext: {
+				textAnchors: [{ nodeUid: "w1", fromOffset: 2, toOffset: 9 }],
+			},
+		})
+		reinjectDeletedContentMarks(editor, [], [comment])
+
+		expect(commentShape(state().doc)).toEqual([
+			["deleted", "c1"],
+			[" text", null],
+		])
 	})
 
 	it("maps anchor offsets past added text inside a modified node", ({

@@ -37,6 +37,15 @@ import {
 } from "../helpers/review"
 import { signUpWithWorkspace } from "../helpers/workspace"
 
+// blocks that hold their text in blocks of their own, with the keys that
+// start one. The text of the test is typed in between.
+const NESTED_TEXT = [
+	{ name: "a numbered list", before: "1. ", after: "" },
+	{ name: "a task list", before: "[] ", after: "" },
+	{ name: "a blockquote", before: "> ", after: "" },
+	{ name: "a table", before: "| ", after: " | Owner |" },
+]
+
 test.describe("comments on draft changes", () => {
 	// every test builds a page, makes it reviewable, edits the draft and
 	// waits for the edits to be stored before the first assertion. slow()
@@ -340,6 +349,56 @@ test.describe("comments on draft changes", () => {
 		await expect(
 			paneCommentPopover(diffPane(page)).getByText("Harsh word"),
 		).toBeVisible()
+	})
+
+	for (const c of NESTED_TEXT) {
+		test(`keeps the comment on text removed from ${c.name} when changes are hidden and after a reload`, async ({
+			page,
+			request,
+		}) => {
+			const url = await draftWithNestedChange(page, request, c.before, c.after)
+			await selectText(page, modifiedParagraph(page), "beta")
+			const id = await commentOnSelection(page, diffPane(page), "Beta was fine")
+
+			await hideChanges(page)
+			await showChanges(page)
+
+			await expect.poll(() => commentedText(diffPane(page), id)).toBe("beta")
+
+			await reopenDraftChanges(page, url)
+
+			await expect.poll(() => commentedText(diffPane(page), id)).toBe("beta")
+			await openTextComment(page, diffPane(page), id, "beta")
+			await expect(
+				paneCommentPopover(diffPane(page)).getByText("Beta was fine"),
+			).toBeVisible()
+			await expect(modifiedParagraph(page)).toHaveText("alpha betadelta gamma")
+		})
+	}
+
+	test("keeps comments on a removed list item and its text across a reload", async ({
+		page,
+		request,
+	}) => {
+		const url = await draftWithRemovedListItem(page, request)
+		await selectText(page, removedListItem(page).locator("p"), "Doomed")
+		const textId = await commentOnSelection(page, diffPane(page), "Harsh word")
+		await page.keyboard.press("Escape")
+		const blockId = await commentOnBlock(
+			page,
+			diffPane(page),
+			removedListItem(page),
+			"Bring it back",
+		)
+
+		await reopenDraftChanges(page, url)
+
+		await expect
+			.poll(() => commentedText(diffPane(page), textId))
+			.toBe("Doomed")
+		await expect(
+			diffEditor(page).locator(`li[data-node-comment-id="${blockId}"]`),
+		).toHaveText("Doomed item")
 	})
 
 	test("files a comment on a parameter added to a split block", async ({
@@ -658,6 +717,35 @@ test.describe("comments on draft changes", () => {
 
 		await other.context.close()
 	})
+
+	test("removes a resolved comment on removed text from a teammate's open changes", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await draftWithParagraphChanges(page, request)
+		const other = await joinAsSecondUser(browser, page, request)
+		await switchToBranch(other.page, "draft")
+		await showChanges(other.page)
+		await selectText(page, modifiedParagraph(page), "beta")
+		const id = await commentOnSelection(page, diffPane(page), "Settled now")
+		await openTextComment(other.page, diffPane(other.page), id, "beta")
+		await expect(
+			paneCommentPopover(diffPane(other.page)).getByText("Settled now"),
+		).toBeVisible()
+
+		await paneCommentPopover(diffPane(page))
+			.getByRole("button", { name: t("editor.comment-thread.resolve-button") })
+			.click()
+
+		await expect.poll(() => commentedText(diffPane(other.page), id)).toBe("")
+		await expect(paneCommentPopover(diffPane(other.page))).toHaveCount(0)
+		await expect(modifiedParagraph(other.page)).toHaveText(
+			"alpha betadelta gamma",
+		)
+
+		await other.context.close()
+	})
 })
 
 // the paragraphs a draft changes, as the diff shows them. The merged
@@ -741,6 +829,76 @@ async function reopenDraftChanges(page: Page, url: string): Promise<void> {
 	await waitForEditor(page)
 	await switchToBranch(page, "draft")
 	await showChanges(page)
+}
+
+function removedListItem(page: Page): Locator {
+	return diffEditor(page).locator('li[data-diff-status="removed"]')
+}
+
+// draftWithNestedChange builds a page of one block that holds its text in
+// a block of its own, and replaces "beta" by "delta" in it on the draft. It
+// leaves the draft open with the changes shown and returns the page's url.
+async function draftWithNestedChange(
+	page: Page,
+	request: APIRequestContext,
+	before: string,
+	after: string,
+): Promise<string> {
+	await signUpWithWorkspace(page, request)
+	await createDocument(page)
+	const url = page.url()
+	await contentEditor(page).click()
+	await page.keyboard.type(`${before}alpha beta gamma${after}`)
+	if (after) {
+		await page.keyboard.press("Enter")
+	}
+
+	// the keys that start the block are gone once it has formed
+	await expect(draftText(page, "alpha beta gamma")).toBeVisible()
+	await documentPersisted(page)
+	await makeReviewable(page)
+	await switchToBranch(page, "draft")
+
+	await selectText(page, draftText(page, "alpha beta gamma"), "beta")
+	await page.keyboard.type("delta")
+	await expect(draftText(page, "alpha delta gamma")).toBeVisible()
+	await documentPersisted(page)
+	await showChanges(page)
+	await expect(modifiedParagraph(page)).toHaveText("alpha betadelta gamma")
+
+	return url
+}
+
+// draftWithRemovedListItem builds a page of one numbered list and removes
+// its second item on the draft. It leaves the draft open with the changes
+// shown and returns the page's url.
+async function draftWithRemovedListItem(
+	page: Page,
+	request: APIRequestContext,
+): Promise<string> {
+	await signUpWithWorkspace(page, request)
+	await createDocument(page)
+	const url = page.url()
+	await contentEditor(page).click()
+	await page.keyboard.type("1. Kept item")
+	await page.keyboard.press("Enter")
+	await page.keyboard.type("Doomed item")
+	await documentPersisted(page)
+	await makeReviewable(page)
+	await switchToBranch(page, "draft")
+
+	await openBlockMenu(page, contentPane(page), draftText(page, "Doomed item"))
+	await page
+		.getByRole("menuitem", {
+			name: t("editor.drag-handle.options.delete-block"),
+		})
+		.click()
+	await expect(draftText(page, "Doomed item")).toHaveCount(0)
+	await documentPersisted(page)
+	await showChanges(page)
+	await expect(removedListItem(page)).toHaveText("Doomed item")
+
+	return url
 }
 
 // the parts of the split documentation block the draft changes, as the

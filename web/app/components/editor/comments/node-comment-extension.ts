@@ -577,13 +577,21 @@ export function reinjectDeletedContentNodeComments(
 	// map only tracks direct children of the doc.
 	const uidToEntry = new Map<string, { startPos: number; nodeSize: number }>()
 
+	// only the outermost block of removed content carries the status, so the
+	// blocks inside it are found by their position
+	let removedEnd = 0
+
 	diffEditor.state.doc.descendants((node, pos) => {
+		if (node.attrs.diffStatus === DiffStatus.Removed) {
+			removedEnd = Math.max(removedEnd, pos + node.nodeSize)
+		}
+
 		const uid = node.attrs.uid as string | undefined
 		if (!uid) {
 			return true
 		}
 
-		if (node.attrs.diffStatus === DiffStatus.Removed) {
+		if (pos < removedEnd) {
 			uidToEntry.set(uid, { startPos: pos, nodeSize: node.nodeSize })
 			return true
 		}

@@ -15,6 +15,7 @@ import {
 	TABLE_CELL_NAME,
 	TABLE_HEADER_NAME,
 } from "~/components/editor/blocks/node-names"
+import Blockquote from "@tiptap/extension-blockquote"
 import Paragraph from "@tiptap/extension-paragraph"
 import { COMMENT_MARK_NAME } from "~/components/editor/mark-names"
 import { NODE_COMMENT_ID_ATTR } from "~/components/editor/attribute-names"
@@ -61,6 +62,7 @@ export const DEFAULT_MERGE_OPTIONS: MergeOptions = {
 	useUidMatching: true,
 	uidAttribute: "uid",
 	unwrapTypes: [
+		Blockquote.name,
 		CALLOUT_BLOCK_NAME,
 		SPLIT_DOCUMENTATION_NAME,
 		SPLIT_DOCUMENTATION_LEFT_SIDE_NAME,
