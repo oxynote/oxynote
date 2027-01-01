@@ -562,13 +562,17 @@ describe("<DiffEditor>", { concurrent: false }, () => {
 					redraws++
 				}
 			})
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+			onTestFinished(() => {
+				vi.useRealTimers()
+			})
 
 			selectText(diff, "new")
 			emitFrom(branches.mounted(), TextBubbleMenu, "add-thread")
 			await flushPromises()
 			await saveComment(branches)
-			// longer than the redraw waits after a change
-			await new Promise((resolve) => setTimeout(resolve, 500))
+			// longer than a redraw ever waits after a change
+			vi.advanceTimersByTime(2000)
 
 			expect(commentedText(branches.content.state.doc)).toBe("new")
 			expect(redraws).toBe(0)

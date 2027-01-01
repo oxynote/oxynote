@@ -475,21 +475,23 @@ function statusOf(node: JSONContent, inherited: unknown): unknown {
 	return node.attrs?.diffStatus ?? inherited
 }
 
-// one entry for each block that holds text or nothing at all. What carries
-// the given status is left out.
+// one entry for each block that holds text or nothing at all, with the
+// blocks around it. What carries the given status is left out.
 function lines(
 	node: JSONContent,
 	without?: DiffStatus,
 	inherited?: unknown,
+	parents: string[] = [],
 ): string[] {
 	const status = statusOf(node, inherited)
+	const path = [...parents, node.type ?? ""]
 	if (without !== undefined && status === without) {
 		return []
 	}
 
 	const children = node.content ?? []
 	if (children.some((child) => child.type !== "text")) {
-		return children.flatMap((child) => lines(child, without, status))
+		return children.flatMap((child) => lines(child, without, status, path))
 	}
 
 	const text = children
@@ -499,7 +501,7 @@ function lines(
 		.map((child) => child.text)
 		.join("")
 
-	return [`${node.type ?? ""}: ${text}`]
+	return [`${path.join(" > ")}: ${text}`]
 }
 
 // all the text that carries the given status
