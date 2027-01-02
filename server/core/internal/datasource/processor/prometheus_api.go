@@ -202,7 +202,7 @@ func (pa *prometheusAPI) LabelValues(ctx context.Context, label string, matchers
 	// before cutting so a complete answer comes back in a stable order.
 	values, warns, _, err := client.LabelValues(
 		ctx,
-		label,
+		model.EscapeName(label, model.ValueEncodingEscaping),
 		matchers,
 		ntr.From,
 		ntr.To,

@@ -163,9 +163,10 @@ export default function () {
 					}
 				}
 
+				const label = encodeURIComponent(params.label)
 				const url = queryParams.toString()
-					? `/api/data-sources/${dataSourceId}/metrics/labels/${params.label}/values?${queryParams.toString()}`
-					: `/api/data-sources/${dataSourceId}/metrics/labels/${params.label}/values`
+					? `/api/data-sources/${dataSourceId}/metrics/labels/${label}/values?${queryParams.toString()}`
+					: `/api/data-sources/${dataSourceId}/metrics/labels/${label}/values`
 
 				return await $coreAPIClient<PrometheusLabelValuesResult>(url, {
 					method: "GET",
