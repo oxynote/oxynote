@@ -18,7 +18,10 @@ import {
 	teleportedButton,
 } from "~/components/test-helpers"
 import FilterToolbar from "./FilterToolbar.vue"
-import { type ActivityFilters, defaultActivityFilters } from "./filters"
+import {
+	type ActivityTimelineFilters,
+	defaultActivityTimelineFilters,
+} from "./filters"
 
 const PAST_DATE = new CalendarDate(2020, 11, 12)
 const LATER_PAST_DATE = new CalendarDate(2020, 11, 20)
@@ -121,7 +124,11 @@ describe("<FilterToolbar>", { concurrent: false }, () => {
 		expect(lastFilters(wrapper).to).toEqual(LATER_PAST_DATE)
 	})
 
-	it.for<{ name: string; key: string; input: Partial<ActivityFilters> }>([
+	it.for<{
+		name: string
+		key: string
+		input: Partial<ActivityTimelineFilters>
+	}>([
 		{ name: "only a start", key: "since", input: { from: PAST_DATE } },
 		{ name: "only an end", key: "until", input: { to: PAST_DATE } },
 	])(
@@ -155,7 +162,7 @@ describe("<FilterToolbar>", { concurrent: false }, () => {
 			t("editor.activity-timeline.filters.clear"),
 		).trigger("click")
 
-		expect(lastFilters(wrapper)).toEqual(defaultActivityFilters())
+		expect(lastFilters(wrapper)).toEqual(defaultActivityTimelineFilters())
 		expect(wrapper.emitted("update:newestFirst")).toBeUndefined()
 	})
 
@@ -191,12 +198,12 @@ describe("<FilterToolbar>", { concurrent: false }, () => {
 	})
 })
 
-async function mountToolbar(filters: Partial<ActivityFilters> = {}) {
+async function mountToolbar(filters: Partial<ActivityTimelineFilters> = {}) {
 	const wrapper = await mountSuspended(FilterToolbar, {
 		props: {
-			filters: { ...defaultActivityFilters(), ...filters },
+			filters: { ...defaultActivityTimelineFilters(), ...filters },
 			newestFirst: true,
-			"onUpdate:filters": (next: ActivityFilters) =>
+			"onUpdate:filters": (next: ActivityTimelineFilters) =>
 				wrapper.setProps({ filters: next }),
 			"onUpdate:newestFirst": (next: boolean) =>
 				wrapper.setProps({ newestFirst: next }),
@@ -217,8 +224,10 @@ async function openFilter(
 	await nextTick()
 }
 
-function lastFilters(wrapper: VueWrapper): ActivityFilters {
-	return wrapper.emitted("update:filters")?.at(-1)?.[0] as ActivityFilters
+function lastFilters(wrapper: VueWrapper): ActivityTimelineFilters {
+	return wrapper
+		.emitted("update:filters")
+		?.at(-1)?.[0] as ActivityTimelineFilters
 }
 
 function shortDate(date: CalendarDate) {

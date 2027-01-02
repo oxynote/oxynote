@@ -2,7 +2,7 @@
 import { subDays } from "date-fns"
 import FilterListColumn from "./FilterListColumn.vue"
 import FilterToolbar from "./FilterToolbar.vue"
-import { defaultActivityFilters } from "./filters"
+import { defaultActivityTimelineFilters } from "./filters"
 import { PLACEHOLDER_DAYS } from "./placeholder"
 
 const { t, d } = useI18n({ useScope: "global" })
@@ -12,7 +12,7 @@ const now = useNow({
 
 const isDesktop = useMediaQuery("(min-width: 768px)")
 
-const filters = shallowRef(defaultActivityFilters())
+const filters = shallowRef(defaultActivityTimelineFilters())
 const newestFirst = ref(true)
 const days = computed(() => {
 	const newest = PLACEHOLDER_DAYS.map((day) => ({

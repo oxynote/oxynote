@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { cn } from "#layers/ui/app/lib/utils"
-import type { ActivityFilters } from "./filters"
+import type { ActivityTimelineFilters } from "./filters"
 
 interface FilterRow {
 	id: string
@@ -13,7 +13,7 @@ interface FilterRow {
 const props = defineProps<{
 	insideSheet?: boolean
 }>()
-const filters = defineModel<ActivityFilters>({ required: true })
+const filters = defineModel<ActivityTimelineFilters>({ required: true })
 
 const { t } = useI18n({ useScope: "global" })
 const editorStore = useEditorStore()
@@ -105,7 +105,7 @@ const groups = computed(() => [
 	},
 ])
 
-function setFilter(change: Partial<ActivityFilters>) {
+function setFilter(change: Partial<ActivityTimelineFilters>) {
 	filters.value = { ...filters.value, ...change }
 }
 </script>

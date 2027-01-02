@@ -7,16 +7,18 @@ import {
 import FilterButton from "./FilterButton.vue"
 import FilterListColumn from "./FilterListColumn.vue"
 import {
-	ACTIVITY_TYPES,
-	type ActivityFilters,
-	type ActivityType,
-	defaultActivityFilters,
-	hasActivityFilters,
+	ACTIVITY_TIMELINE_TYPES,
+	type ActivityTimelineFilters,
+	type ActivityTimelineType,
+	defaultActivityTimelineFilters,
+	hasActivityTimelineFilters,
 } from "./filters"
 
 const MAX_NAMED_TYPES = 2
 
-const filters = defineModel<ActivityFilters>("filters", { required: true })
+const filters = defineModel<ActivityTimelineFilters>("filters", {
+	required: true,
+})
 const newestFirst = defineModel<boolean>("newestFirst", { required: true })
 
 const { t, d } = useI18n({ useScope: "global" })
@@ -33,7 +35,7 @@ const people = computed(
 		})) ?? [],
 )
 const selectedTypesText = computed(() => {
-	const selected = ACTIVITY_TYPES.filter((type) =>
+	const selected = ACTIVITY_TIMELINE_TYPES.filter((type) =>
 		filters.value.types.includes(type),
 	)
 	if (!selected.length) {
@@ -88,7 +90,7 @@ function formatDate(date: DateValue) {
 	)
 }
 
-function toggleType(type: ActivityType) {
+function toggleType(type: ActivityTimelineType) {
 	const { types } = filters.value
 
 	filters.value = {
@@ -136,7 +138,7 @@ function selectDate(bound: "from" | "to", date: DateValue | undefined) {
 					class="min-w-46"
 				>
 					<ShadcnUiDropdownMenuItem
-						v-for="type in ACTIVITY_TYPES"
+						v-for="type in ACTIVITY_TIMELINE_TYPES"
 						:key="type"
 						role="menuitemcheckbox"
 						:aria-checked="filters.types.includes(type)"
@@ -260,11 +262,11 @@ function selectDate(bound: "from" | "to", date: DateValue | undefined) {
 				</ShadcnUiSheetContent>
 			</ShadcnUiSheet>
 			<ShadcnUiButton
-				v-if="hasActivityFilters(filters)"
+				v-if="hasActivityTimelineFilters(filters)"
 				variant="link"
 				size="custom"
 				class="ml-1 text-2sm font-normal"
-				@click="filters = defaultActivityFilters()"
+				@click="filters = defaultActivityTimelineFilters()"
 			>
 				{{ $t("editor.activity-timeline.filters.clear") }}
 			</ShadcnUiButton>

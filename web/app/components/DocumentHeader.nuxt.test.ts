@@ -99,7 +99,9 @@ async function openOptionsMenu(
 	).trigger("click")
 }
 
-function activityToggle(wrapper: Awaited<ReturnType<typeof mountHeader>>) {
+function activityTimelineToggle(
+	wrapper: Awaited<ReturnType<typeof mountHeader>>,
+) {
 	return findButtonByText(wrapper, t("editor.navbar.toggle-activity-timeline"))
 }
 
@@ -260,10 +262,12 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 	it("opens the activity timeline from the editor", async ({ expect }) => {
 		mainOnly()
 		const wrapper = await mountHeader()
-		await activityToggle(wrapper).trigger("click")
+		await activityTimelineToggle(wrapper).trigger("click")
 
 		expect(useEditorStore().activityTimelineActive).toBe(true)
-		expect(activityToggle(wrapper).attributes("aria-pressed")).toBe("true")
+		expect(activityTimelineToggle(wrapper).attributes("aria-pressed")).toBe(
+			"true",
+		)
 		expect(renderedIconNames(wrapper)).toContain("mingcute:history-line")
 	})
 
@@ -273,10 +277,12 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		useEditorStore().setActivityTimelineActive(true)
 		const wrapper = await mountHeader()
-		await activityToggle(wrapper).trigger("click")
+		await activityTimelineToggle(wrapper).trigger("click")
 
 		expect(useEditorStore().activityTimelineActive).toBe(false)
-		expect(activityToggle(wrapper).attributes("aria-pressed")).toBe("false")
+		expect(activityTimelineToggle(wrapper).attributes("aria-pressed")).toBe(
+			"false",
+		)
 		expect(renderedIconNames(wrapper)).toContain("mingcute:pencil-line")
 	})
 
@@ -288,7 +294,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		useEditorStore().setActiveBranchProtected(true)
 		const wrapper = await mountHeader()
 
-		expect(activityToggle(wrapper).exists()).toBe(true)
+		expect(activityTimelineToggle(wrapper).exists()).toBe(true)
 	})
 
 	it("switches from edit mode to read mode in the first row of the options menu", async ({

@@ -7,7 +7,10 @@ import {
 } from "~/composables/api/test-helpers"
 import { findButtonByText, t } from "~/components/test-helpers"
 import FilterListColumn from "./FilterListColumn.vue"
-import { type ActivityFilters, defaultActivityFilters } from "./filters"
+import {
+	type ActivityTimelineFilters,
+	defaultActivityTimelineFilters,
+} from "./filters"
 
 const DOCUMENT_ID = makeXid("doc")
 const MAIN_ID = makeXid("main")
@@ -45,7 +48,7 @@ describe("<FilterListColumn>", { concurrent: false }, () => {
 		await findButtonByText(wrapper, t(testCase.label)).trigger("click")
 
 		expect(wrapper.emitted("update:modelValue")).toEqual([
-			[{ ...defaultActivityFilters(), ...testCase.expected }],
+			[{ ...defaultActivityTimelineFilters(), ...testCase.expected }],
 		])
 	})
 
@@ -57,7 +60,7 @@ describe("<FilterListColumn>", { concurrent: false }, () => {
 		).trigger("click")
 
 		expect(wrapper.emitted("update:modelValue")).toEqual([
-			[{ ...defaultActivityFilters(), threadStatus: "resolved" }],
+			[{ ...defaultActivityTimelineFilters(), threadStatus: "resolved" }],
 		])
 	})
 
@@ -69,7 +72,7 @@ describe("<FilterListColumn>", { concurrent: false }, () => {
 
 		expect(pressed).toBe("true")
 		expect(wrapper.emitted("update:modelValue")).toEqual([
-			[defaultActivityFilters()],
+			[defaultActivityTimelineFilters()],
 		])
 	})
 
@@ -117,8 +120,8 @@ describe("<FilterListColumn>", { concurrent: false }, () => {
 	})
 })
 
-function mountColumn(filters: Partial<ActivityFilters> = {}) {
+function mountColumn(filters: Partial<ActivityTimelineFilters> = {}) {
 	return mountSuspended(FilterListColumn, {
-		props: { modelValue: { ...defaultActivityFilters(), ...filters } },
+		props: { modelValue: { ...defaultActivityTimelineFilters(), ...filters } },
 	})
 }

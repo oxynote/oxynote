@@ -1,6 +1,6 @@
 import type { DateValue } from "@internationalized/date"
 
-export const ACTIVITY_TYPES = [
+export const ACTIVITY_TIMELINE_TYPES = [
 	"content",
 	"comments",
 	"review",
@@ -10,24 +10,24 @@ export const ACTIVITY_TYPES = [
 	"tags",
 ] as const
 
-export type ActivityType = (typeof ACTIVITY_TYPES)[number]
+export type ActivityTimelineType = (typeof ACTIVITY_TIMELINE_TYPES)[number]
 
 // a detached thread lost the text or block it was attached to
-type ActivityThreadStatus = "open" | "resolved" | "detached"
+type ActivityTimelineThreadStatus = "open" | "resolved" | "detached"
 
-type ActivityOrigin = "editor" | "assistant" | "mcp" | "automatic"
+type ActivityTimelineOrigin = "editor" | "assistant" | "mcp" | "automatic"
 
-export interface ActivityFilters {
-	types: ActivityType[]
+export interface ActivityTimelineFilters {
+	types: ActivityTimelineType[]
 	personId: string | null
 	from: DateValue | undefined
 	to: DateValue | undefined
-	threadStatus: ActivityThreadStatus | null
+	threadStatus: ActivityTimelineThreadStatus | null
 	branchId: string | null
-	origin: ActivityOrigin | null
+	origin: ActivityTimelineOrigin | null
 }
 
-export function defaultActivityFilters(): ActivityFilters {
+export function defaultActivityTimelineFilters(): ActivityTimelineFilters {
 	return {
 		types: [],
 		personId: null,
@@ -39,7 +39,9 @@ export function defaultActivityFilters(): ActivityFilters {
 	}
 }
 
-export function hasActivityFilters(filters: ActivityFilters): boolean {
+export function hasActivityTimelineFilters(
+	filters: ActivityTimelineFilters,
+): boolean {
 	return (
 		filters.types.length > 0 ||
 		filters.personId !== null ||

@@ -2,6 +2,7 @@
 // elsewhere.
 export * from "./api/auth"
 export * from "./api/access"
+export * from "./api/activity-timeline"
 export * from "./api/capabilities"
 export * from "./api/mcp"
 export * from "./api/document"

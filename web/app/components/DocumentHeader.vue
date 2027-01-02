@@ -45,7 +45,7 @@ const isReviewable = computed(() => {
 	const branches = fetchBranches.state.value.data
 	return !!branches && branches.filter((b) => isXid(b.branchId)).length > 1
 })
-const activityTooltip = computed(() => {
+const activityTimelineTooltip = computed(() => {
 	if (editorStore.activityTimelineActive) {
 		return [
 			t("editor.navbar.activity-timeline-tooltip.activity-timeline-line-1"),
@@ -365,7 +365,7 @@ function activateBranch(branch: "default" | "draft") {
 							<ShadcnUiTooltipContent side="bottom" align="end">
 								<div class="flex max-w-48 flex-col gap-2">
 									<div
-										v-for="line in activityTooltip"
+										v-for="line in activityTimelineTooltip"
 										:key="line"
 										class="break-normal whitespace-normal"
 									>
