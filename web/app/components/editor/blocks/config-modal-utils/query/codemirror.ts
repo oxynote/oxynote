@@ -243,7 +243,7 @@ export function useQueryEditorExtension(
 		t,
 		dataSourceId,
 		timeRange,
-		() => selectedDataSourceType.value === DataSourceType.OpenSearch,
+		() => dataSourceSupportsLucene(selectedDataSourceType.value),
 		variables,
 	)
 
@@ -259,6 +259,7 @@ export function useQueryEditorExtension(
 				case DataSourceType.VictoriaLogs:
 					return logsqlExtension.extensions.value
 				case DataSourceType.OpenSearch:
+				case DataSourceType.Elasticsearch:
 					return luceneExtension.extensions.value
 				default:
 					if (isDataSourceSQLBased(selectedDataSourceType.value)) {

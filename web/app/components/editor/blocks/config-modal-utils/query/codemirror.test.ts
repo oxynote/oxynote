@@ -68,6 +68,7 @@ const DATA_SOURCES = [
 	{ id: "loki-1", type: DataSourceType.Loki },
 	{ id: "vl-1", type: DataSourceType.VictoriaLogs },
 	{ id: "os-1", type: DataSourceType.OpenSearch },
+	{ id: "es-1", type: DataSourceType.Elasticsearch },
 ]
 
 interface StubOptions {
@@ -311,23 +312,27 @@ describe("useQueryEditorExtension", () => {
 		expect(labels).toContain("$env")
 	})
 
-	it("wires lucene completions for an opensearch data source", async ({
-		expect,
-	}) => {
-		const { extensions } = makeEditor({ dataSourceId: "os-1" })
+	it.for([
+		{ name: "opensearch", dataSourceId: "os-1" },
+		{ name: "elasticsearch", dataSourceId: "es-1" },
+	])(
+		"wires lucene completions for an $name data source",
+		async ({ dataSourceId }, { expect }) => {
+			const { extensions } = makeEditor({ dataSourceId })
 
-		expect(extensions.value).toBeDefined()
+			expect(extensions.value).toBeDefined()
 
-		const labels = await completionLabels(
-			EditorState,
-			CompletionContext,
-			extensions.value as Extension,
-			"level:$",
-			7,
-		)
+			const labels = await completionLabels(
+				EditorState,
+				CompletionContext,
+				extensions.value as Extension,
+				"level:$",
+				7,
+			)
 
-		expect(labels).toContain("$env")
-	})
+			expect(labels).toContain("$env")
+		},
+	)
 
 	it.for([
 		{ name: "provides no extensions without a data source", id: null },
@@ -380,6 +385,12 @@ describe("useQueryEditorExtension", () => {
 			dataSourceId: "os-1",
 			editingEnabled: true,
 			expected: "editor.config-modal-utils.query-placeholder.opensearch",
+		},
+		{
+			name: "prompts with the elasticsearch placeholder",
+			dataSourceId: "es-1",
+			editingEnabled: true,
+			expected: "editor.config-modal-utils.query-placeholder.elasticsearch",
 		},
 		{
 			name: "prompts with the default placeholder without a data source",

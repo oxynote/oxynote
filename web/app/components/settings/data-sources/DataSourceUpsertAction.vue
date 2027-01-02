@@ -11,8 +11,8 @@ const KIND_FIELDS = {
 	basic: ["username", "password"],
 	token: ["token"],
 } as const satisfies Record<DataSourceCredentialsKind, string[]>
-// the OpenSearch settings the server fills in when they are empty, each
-// with the name of its texts
+// the OpenSearch and Elasticsearch settings the server fills in when they
+// are empty, each with the name of its texts
 const OPENSEARCH_OPTIONAL_SETTINGS = [
 	{ name: "timeField", texts: "opensearch-time-field" },
 	{ name: "messageField", texts: "opensearch-message-field" },
@@ -85,8 +85,7 @@ const formSchema = toTypedSchema(
 			.trim()
 			.max(512)
 			.refine(
-				(index) =>
-					dataSourceType.value !== DataSourceType.OpenSearch || !!index,
+				(index) => !isElasticsearchBased.value || !!index,
 				t(
 					"settings.action-modals.data-source-upsert.opensearch-index-field.required",
 				),
@@ -179,16 +178,16 @@ const dataSourceType = computed(() => {
 
 	return null
 })
+const isElasticsearchBased = computed(() =>
+	isDataSourceElasticsearchBased(dataSourceType.value),
+)
 const acceptsTokens = computed(
 	() =>
 		dataSourceType.value === DataSourceType.Prometheus ||
 		dataSourceType.value === DataSourceType.VictoriaMetrics ||
 		dataSourceType.value === DataSourceType.Loki ||
 		dataSourceType.value === DataSourceType.VictoriaLogs ||
-		dataSourceType.value === DataSourceType.OpenSearch,
-)
-const isOpenSearch = computed(
-	() => dataSourceType.value === DataSourceType.OpenSearch,
+		isElasticsearchBased.value,
 )
 
 const { createDataSource, updateDataSource } = useDataSourceAPI()
@@ -219,7 +218,9 @@ const onSubmit = form.handleSubmit(async (values) => {
 				type: props.creationType,
 				name: values.name,
 				url: values.url,
-				...(isOpenSearch.value && { settings: openSearchSettings(values) }),
+				...(isElasticsearchBased.value && {
+					settings: openSearchSettings(values),
+				}),
 				credentials: credentials,
 			})
 		} catch (err) {
@@ -306,7 +307,7 @@ const onSubmit = form.handleSubmit(async (values) => {
 		const settings = openSearchSettings(values)
 
 		if (
-			isOpenSearch.value &&
+			isElasticsearchBased.value &&
 			(Object.keys(settings) as (keyof DataSourceOpenSearchSettings)[]).some(
 				(key) => settings[key] !== (storedSettings[key] ?? ""),
 			)
@@ -512,10 +513,10 @@ function openSearchSettings(values: {
 	}
 }
 
-// OpenSearch reads a token as an API key, and every other type as a
-// bearer token
+// OpenSearch and Elasticsearch read a token as an API key, and every other
+// type as a bearer token
 function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
-	return kind === "token" && isOpenSearch.value
+	return kind === "token" && isElasticsearchBased.value
 		? "settings.action-modals.data-source-upsert.auth-kind-field.token.api-key-description"
 		: `settings.action-modals.data-source-upsert.auth-kind-field.${kind}.description`
 }
@@ -701,7 +702,7 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 					</p>
 				</ShadcnUiFormItem>
 			</ShadcnUiFormField>
-			<template v-if="isOpenSearch">
+			<template v-if="isElasticsearchBased">
 				<ShadcnUiFormField
 					v-slot="{ componentField }"
 					name="index"
@@ -1002,9 +1003,9 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 								>
 									<p>
 										{{
-											isOpenSearch
+											isElasticsearchBased
 												? $t(
-														"settings.action-modals.data-source-upsert.creds-token-field.api-key-help",
+														`settings.action-modals.data-source-upsert.creds-token-field.api-key-help.${dataSourceType}`,
 													)
 												: $t(
 														"settings.action-modals.data-source-upsert.creds-token-field.help",
@@ -1062,7 +1063,7 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 					class="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down"
 				>
 					<div class="flex flex-col gap-5 pt-1 pb-4">
-						<template v-if="isOpenSearch">
+						<template v-if="isElasticsearchBased">
 							<ShadcnUiFormField
 								v-for="setting in OPENSEARCH_OPTIONAL_SETTINGS"
 								:key="setting.name"
@@ -1113,7 +1114,7 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 												<p>
 													{{
 														$t(
-															`settings.action-modals.data-source-upsert.${setting.texts}.help`,
+															`settings.action-modals.data-source-upsert.${setting.texts}.help.${dataSourceType}`,
 														)
 													}}
 												</p>

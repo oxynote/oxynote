@@ -104,6 +104,7 @@ services:
       - DATAGEN_VICTORIALOGS_URL=http://victorialogs:9428
       - DATAGEN_VICTORIAMETRICS_URL=http://victoriametrics:8428
       - DATAGEN_OPENSEARCH_URL=http://opensearch:9200
+      - DATAGEN_ELASTICSEARCH_URL=http://elasticsearch:9200
       - DATAGEN_TEMPO_URL=http://tempo:3200
       - DATAGEN_TEMPO_OTLP_URL=http://tempo:4318
     depends_on:
@@ -116,6 +117,8 @@ services:
       victoriametrics:
         condition: service_healthy
       opensearch:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
       tempo:
         condition: service_started
@@ -157,6 +160,30 @@ services:
       - "8086:9200"
     volumes:
       - opensearch_data:/usr/share/opensearch/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: local
+      options:
+        mode: non-blocking
+        max-size: 10m
+        max-file: "3"
+  elasticsearch:
+    container_name: elasticsearch
+    image: elasticsearch:9.6.0
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - logger.level=WARN
+    ports:
+      - "8088:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"]
@@ -340,4 +367,5 @@ volumes:
   grafana_storage:
   victorialogs_data:
   opensearch_data:
+  elasticsearch_data:
   tempo_data:

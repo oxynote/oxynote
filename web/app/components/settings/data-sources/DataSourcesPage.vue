@@ -32,6 +32,10 @@ const TYPES: {
 		feeds: ["logs"],
 	},
 	{
+		key: DataSourceType.Elasticsearch,
+		feeds: ["logs"],
+	},
+	{
 		key: DataSourceType.PostgreSQL,
 		feeds: ["metrics"],
 	},

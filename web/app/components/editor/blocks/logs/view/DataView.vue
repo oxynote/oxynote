@@ -61,6 +61,7 @@ const DIALECTS: Partial<Record<DataSourceType, LogDialect>> = {
 	[DataSourceType.Loki]: lokiDialect,
 	[DataSourceType.VictoriaLogs]: victoriaLogsDialect,
 	[DataSourceType.OpenSearch]: openSearchDialect,
+	[DataSourceType.Elasticsearch]: openSearchDialect,
 }
 
 const props = defineProps<{

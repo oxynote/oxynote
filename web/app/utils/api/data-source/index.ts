@@ -4,6 +4,7 @@ export enum DataSourceType {
 	Loki = "loki",
 	VictoriaLogs = "victorialogs",
 	OpenSearch = "opensearch",
+	Elasticsearch = "elasticsearch",
 
 	// SQL
 	PostgreSQL = "postgresql",
@@ -20,6 +21,33 @@ export function isDataSourceSQLBased(
 		case DataSourceType.Supabase:
 		case DataSourceType.MySQL:
 		case DataSourceType.MariaDB:
+			return true
+		default:
+			return false
+	}
+}
+
+// OpenSearch is a fork of Elasticsearch, so they share the same settings
+export function isDataSourceElasticsearchBased(
+	type: DataSourceType | null | undefined,
+): boolean {
+	switch (type) {
+		case DataSourceType.OpenSearch:
+		case DataSourceType.Elasticsearch:
+			return true
+		default:
+			return false
+	}
+}
+
+// only the query editor may ask this. Settings do not depend on the query
+// language, and these sources can get other languages.
+export function dataSourceSupportsLucene(
+	type: DataSourceType | null | undefined,
+): boolean {
+	switch (type) {
+		case DataSourceType.OpenSearch:
+		case DataSourceType.Elasticsearch:
 			return true
 		default:
 			return false

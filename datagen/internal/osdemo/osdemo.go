@@ -1,4 +1,5 @@
-// Package osdemo fills the demo OpenSearch data source with the demo logs.
+// Package osdemo fills the demo OpenSearch and Elasticsearch data sources
+// with the demo logs.
 package osdemo
 
 import (
@@ -46,9 +47,9 @@ const (
 // _bulkAction is the line before each log in a bulk request.
 var _bulkAction = []byte(`{"create":{"_index":"` + _index + `"}}` + "\n")
 
-// Store writes the demo logs to OpenSearch.
+// Store writes the demo logs to OpenSearch or Elasticsearch.
 type Store struct {
-	// client sends the requests to OpenSearch.
+	// client sends the requests to the store.
 	client *demologs.Client
 }
 
@@ -86,7 +87,7 @@ func (s *Store) IsEmpty(ctx context.Context) (bool, error) {
 	return count.Count == 0, nil
 }
 
-// Ingest writes the logs to OpenSearch in one bulk request.
+// Ingest writes the logs in one bulk request.
 func (s *Store) Ingest(ctx context.Context, logs []demologs.Log) error {
 	var body bytes.Buffer
 

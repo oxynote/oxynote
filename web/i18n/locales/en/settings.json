@@ -200,6 +200,7 @@
 						"loki": "Connect Loki",
 						"victorialogs": "Connect VictoriaLogs",
 						"opensearch": "Connect OpenSearch",
+						"elasticsearch": "Connect Elasticsearch",
 						"postgresql": "Connect PostgreSQL",
 						"supabase": "Connect Supabase",
 						"mysql": "Connect MySQL",
@@ -211,6 +212,7 @@
 						"loki": "Update Loki",
 						"victorialogs": "Update VictoriaLogs",
 						"opensearch": "Update OpenSearch",
+						"elasticsearch": "Update Elasticsearch",
 						"postgresql": "Update PostgreSQL",
 						"supabase": "Update Supabase",
 						"mysql": "Update MySQL",
@@ -224,6 +226,7 @@
 						"loki": "Connect a new Loki server to use in your workspace.",
 						"victorialogs": "Connect a new VictoriaLogs server to use in your workspace.",
 						"opensearch": "Connect a new OpenSearch cluster to use in your workspace.",
+						"elasticsearch": "Connect a new Elasticsearch cluster to use in your workspace.",
 						"postgresql": "Connect a new PostgreSQL server to use in your workspace.",
 						"supabase": "Connect a Supabase project to use in your workspace.",
 						"mysql": "Connect a new MySQL server to use in your workspace.",
@@ -235,6 +238,7 @@
 						"loki": "Update the settings of your Loki server.",
 						"victorialogs": "Update the settings of your VictoriaLogs server.",
 						"opensearch": "Update the settings of your OpenSearch cluster.",
+						"elasticsearch": "Update the settings of your Elasticsearch cluster.",
 						"postgresql": "Update the settings of your PostgreSQL server.",
 						"supabase": "Update the settings of your Supabase project.",
 						"mysql": "Update the settings of your MySQL server.",
@@ -261,6 +265,10 @@
 					"opensearch": {
 						"label": "Name",
 						"placeholder": "Main OpenSearch Cluster"
+					},
+					"elasticsearch": {
+						"label": "Name",
+						"placeholder": "Main Elasticsearch Cluster"
 					},
 					"postgresql": {
 						"label": "Name",
@@ -300,6 +308,10 @@
 						"label": "URL",
 						"placeholder": "https://opensearch.example.com:9200"
 					},
+					"elasticsearch": {
+						"label": "URL",
+						"placeholder": "https://elasticsearch.example.com:9200"
+					},
 					"postgresql": {
 						"label": "URL",
 						"placeholder": "postgresql://postgres.example.com:5432/main_database"
@@ -337,17 +349,26 @@
 				"opensearch-time-field": {
 					"label": "Time field",
 					"placeholder": "{'@'}timestamp",
-					"help": "The date field that holds the time of each log. Empty reads {'@'}timestamp."
+					"help": {
+						"opensearch": "The date field that holds the time of each log. Empty reads {'@'}timestamp.",
+						"elasticsearch": "The date field that holds the time of each log. Empty reads {'@'}timestamp."
+					}
 				},
 				"opensearch-message-field": {
 					"label": "Message field",
 					"placeholder": "message",
-					"help": "The field that holds the log line. A word in a query without a field searches it. Empty reads message."
+					"help": {
+						"opensearch": "The field that holds the log line. A word in a query without a field searches it. Empty reads message.",
+						"elasticsearch": "The field that holds the log line. A word in a query without a field searches it. Empty reads message. OpenTelemetry streams keep the line in body.text."
+					}
 				},
 				"opensearch-level-field": {
 					"label": "Level field",
 					"placeholder": "level",
-					"help": "The field that holds the level of each log. Empty reads the first of level, log.level, severity, severityText, severity_text, loglevel and lvl that a log has."
+					"help": {
+						"opensearch": "The field that holds the level of each log. Empty reads the first of level, log.level, severity, severityText, severity_text, loglevel and lvl that a log has.",
+						"elasticsearch": "The field that holds the level of each log. Empty reads the first of level, log.level, severity, severityText, severity_text, loglevel and lvl that a log has. OpenTelemetry streams keep the level in severity_text."
+					}
 				},
 				"auth-kind-field": {
 					"label": "Authentication type",
@@ -379,6 +400,10 @@
 						"placeholder": "Username"
 					},
 					"opensearch": {
+						"label": "Username",
+						"placeholder": "Username"
+					},
+					"elasticsearch": {
 						"label": "Username",
 						"placeholder": "Username"
 					},
@@ -420,6 +445,10 @@
 						"label": "Password",
 						"placeholder": "Password"
 					},
+					"elasticsearch": {
+						"label": "Password",
+						"placeholder": "Password"
+					},
 					"postgresql": {
 						"label": "Password",
 						"placeholder": "Password"
@@ -441,7 +470,10 @@
 					"label": "Token",
 					"placeholder": "Token",
 					"help": "Sent as a bearer token in the Authorization header.",
-					"api-key-help": "Sent as an API key in the Authorization header.",
+					"api-key-help": {
+						"opensearch": "Sent as an API key in the Authorization header.",
+						"elasticsearch": "Sent as an API key in the Authorization header. Enter the key's \"Encoded\" value. Elasticsearch refuses the id:api_key form."
+					},
 					"required": "Enter the token."
 				},
 				"creds-ca-field": {
@@ -551,6 +583,7 @@
 					"loki": "Remove Loki Data Source",
 					"victorialogs": "Remove VictoriaLogs Data Source",
 					"opensearch": "Remove OpenSearch Data Source",
+					"elasticsearch": "Remove Elasticsearch Data Source",
 					"postgresql": "Remove PostgreSQL Data Source",
 					"supabase": "Remove Supabase Data Source",
 					"mysql": "Remove MySQL Data Source",
@@ -1024,6 +1057,38 @@
 					"disconnect": {
 						"title": "OpenSearch couldn't be disconnected",
 						"description": "An error occurred while trying to disconnect from OpenSearch. Please try again"
+					}
+				}
+			},
+			"elasticsearch": {
+				"title": "Elasticsearch",
+				"description": "Query Elasticsearch logs with Lucene",
+				"connected-label": "Connected",
+				"option-button-screen-reader-hint": "Manage data source",
+				"options": {
+					"update": {
+						"title": "Update"
+					},
+					"delete": {
+						"title": "Remove"
+					}
+				},
+				"status-messages": {
+					"success": "Successfully connected",
+					"unauthorized": "Authentication credentials are incorrect",
+					"unreachable": "Elasticsearch cluster is unreachable",
+					"invalid_encryption_key": "Stored credentials can no longer be read",
+					"invalid_ca_certificate": "CA certificate is invalid, or the connection does not use TLS",
+					"invalid_configuration": "Index is missing, or its time field is not a date"
+				},
+				"errors": {
+					"install": {
+						"title": "Elasticsearch data source couldn't be connected",
+						"description": "An error occurred while trying to connect to Elasticsearch. Please try again"
+					},
+					"disconnect": {
+						"title": "Elasticsearch couldn't be disconnected",
+						"description": "An error occurred while trying to disconnect from Elasticsearch. Please try again"
 					}
 				}
 			},

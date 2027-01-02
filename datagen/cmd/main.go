@@ -1,7 +1,7 @@
 // Package main runs the demo data generator: it serves mock engineering
 // metrics for VictoriaMetrics to scrape, backfills their history there,
-// fills the demo databases with rows, writes demo logs to VictoriaLogs and
-// OpenSearch and their traces to Tempo.
+// fills the demo databases with rows, writes demo logs to VictoriaLogs,
+// OpenSearch and Elasticsearch, and their traces to Tempo.
 package main
 
 import (
@@ -126,6 +126,10 @@ func demoStores() (map[string]demologs.Store, error) {
 
 	if url := os.Getenv("DATAGEN_OPENSEARCH_URL"); url != "" {
 		stores["opensearch"] = osdemo.NewStore(client, url)
+	}
+
+	if url := os.Getenv("DATAGEN_ELASTICSEARCH_URL"); url != "" {
+		stores["elasticsearch"] = osdemo.NewStore(client, url)
 	}
 
 	url, otlpURL := os.Getenv("DATAGEN_TEMPO_URL"), os.Getenv("DATAGEN_TEMPO_OTLP_URL")

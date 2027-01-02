@@ -46,6 +46,8 @@ const DATA: LogStubData = {
 			{ value: "error", count: 3 },
 			{ value: 'a b"c', count: 1 },
 			{ value: "AND", count: 1 },
+			{ value: "web-0", count: 1 },
+			{ value: "東京", count: 1 },
 		],
 	},
 }
@@ -59,7 +61,14 @@ describe("useLuceneQueryExtension", () => {
 			const { complete, captured } = makeComplete()
 			const { labels } = await complete("level:¦")
 
-			expect(labels).toEqual(["error", 'a b"c', "AND", ...VARIABLES])
+			expect(labels).toEqual([
+				"error",
+				'a b"c',
+				"AND",
+				"web-0",
+				"東京",
+				...VARIABLES,
+			])
 			expect(captured.fieldValuesParams?.value).toMatchObject({
 				field: "level",
 				timeRangeKey: TimeRangePreset.Last1Hour,
@@ -92,6 +101,16 @@ describe("useLuceneQueryExtension", () => {
 				name: "an operator word as a phrase",
 				value: "AND",
 				doc: 'level:"AND"',
+			},
+			{
+				name: "a value with a hyphen as a phrase",
+				value: "web-0",
+				doc: 'level:"web-0"',
+			},
+			{
+				name: "a value in Japanese as a phrase",
+				value: "東京",
+				doc: 'level:"東京"',
 			},
 		])("writes $name", async ({ value, doc }, { expect }) => {
 			const { complete } = makeComplete()
@@ -129,7 +148,7 @@ describe("useLuceneQueryExtension", () => {
 			const { complete } = makeComplete()
 			const { labels, from } = await complete('level:"er¦')
 
-			expect(labels).toEqual(["error", 'a b"c', "AND"])
+			expect(labels).toEqual(["error", 'a b"c', "AND", "web-0", "東京"])
 			expect(from).toBe(7)
 		})
 
