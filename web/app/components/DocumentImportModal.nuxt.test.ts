@@ -411,6 +411,7 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 			.toContain(t("import.report.description", { count: 3 }, 3))
 		expect.soft(dialogText()).toContain("api/ref.mdx:7")
 		expect.soft(dialogText()).toContain(t("import.loss.component"))
+		expect.soft(dialogText()).toContain(t("import.report.more", { count: 1 }))
 		expect.soft(dialogText()).toContain("intro.mov")
 		expect.soft(dialogText()).toContain(t("import.skipped.unreferenced"))
 		expect.soft(raisedToasts()).toEqual([])

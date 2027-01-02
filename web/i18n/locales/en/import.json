@@ -51,7 +51,8 @@
 		"report": {
 			"title": "Imported {count} page | Imported {count} pages",
 			"description": "{count} item could not be carried over as it was. Everything else is in place. | {count} items could not be carried over as they were. Everything else is in place.",
-			"open-button": "Open page"
+			"open-button": "Open page",
+			"more": "+{count} more"
 		},
 		"loss": {
 			"invalid-utf8": "Invalid UTF-8 in a file name or text was replaced",

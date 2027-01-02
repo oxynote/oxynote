@@ -36,6 +36,7 @@ export interface ImportSelection {
 
 export type ImportReportRow =
 	| { path: string; line?: number; loss: DocumentImportLossKind }
+	| { more: number; loss: DocumentImportLossKind }
 	| { path: string; skipped: DocumentImportSkipReason }
 
 // selectionFromFiles reads what a file picker returned. A folder picker
@@ -116,18 +117,22 @@ export function formatImportAmount(bytes: number, total: number): string {
 }
 
 // importReportRows lists an import's losses and skipped files, one row
-// per place. The server lists at most 20 places for each kind of loss.
+// per place. The server lists at most 20 places for each kind of loss, so
+// a kind with more ends with a row that counts the places left out.
 export function importReportRows(
 	response: DocumentImportResponse,
 ): ImportReportRow[] {
 	return [
-		...response.losses.flatMap((group) =>
-			group.places.map((place) => ({
+		...response.losses.flatMap((group): ImportReportRow[] => {
+			const rows: ImportReportRow[] = group.places.map((place) => ({
 				path: place.path,
 				line: place.line,
 				loss: group.kind,
-			})),
-		),
+			}))
+			const more = group.count - group.places.length
+
+			return more > 0 ? [...rows, { more: more, loss: group.kind }] : rows
+		}),
 		...response.skipped.map((item) => ({
 			path: item.path,
 			skipped: item.reason,

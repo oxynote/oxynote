@@ -464,7 +464,10 @@ function openReportedDocument() {
 							:key="index"
 							class="border-t py-2.5 text-2sm first:border-t-0"
 						>
-							<div class="font-mono break-all">
+							<div v-if="'more' in row">
+								{{ $t("import.report.more", { count: row.more }) }}
+							</div>
+							<div v-else class="font-mono break-all">
 								{{
 									"line" in row && row.line
 										? `${row.path}:${row.line}`
