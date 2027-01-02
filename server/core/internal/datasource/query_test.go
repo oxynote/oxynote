@@ -133,10 +133,11 @@ func Test_Query(t *testing.T) {
 	cc := map[string]struct {
 		Runner stubRunner
 		// Query is "up" when empty.
-		Query  string
-		Result *processor.QueryResult
-		Err    error
-		Calls  stubCalls
+		Query     string
+		TimeRange processor.TimeRange
+		Result    *processor.QueryResult
+		Err       error
+		Calls     stubCalls
 	}{
 		"Unsupported type": {
 			Runner: stubRunner{typ: Type("bogus")},
@@ -214,6 +215,27 @@ func Test_Query(t *testing.T) {
 				Data: []processor.QueryResultSeries{
 					{Labels: map[string]string{"job": "a"}, Metrics: [][2]any{{int64(1700000000), 10.0}}},
 				},
+				Step: 60,
+			},
+			Calls: stubCalls{Type: 1, Metrics: 1, QueryRange: 1},
+		},
+		"Prometheus step taken from the aligned range": {
+			Runner: stubRunner{typ: TypePrometheus, prometheus: &processor.PrometheusQueryResult{
+				Type: model.ValMatrix,
+				Result: model.Matrix{
+					&model.SampleStream{
+						Metric: model.Metric{"job": "a"},
+						Values: []model.SamplePair{{Timestamp: model.Time(1700000000000), Value: 10}},
+					},
+				},
+			}},
+			TimeRange: processor.TimeRange{From: time.Unix(1700000000, 0), To: time.Unix(1700001500, 0)},
+			Result: &processor.QueryResult{
+				Status: processor.QueryStatusOK,
+				Data: []processor.QueryResultSeries{
+					{Labels: map[string]string{"job": "a"}, Metrics: [][2]any{{int64(1700000000), 10.0}}},
+				},
+				Step: 30,
 			},
 			Calls: stubCalls{Type: 1, Metrics: 1, QueryRange: 1},
 		},
@@ -238,7 +260,7 @@ func Test_Query(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tr := processor.TimeRange{From: time.Unix(1700000000, 0), To: time.Unix(1700003600, 0)}
+			tr := cmp.Or(c.TimeRange, processor.TimeRange{From: time.Unix(1700000000, 0), To: time.Unix(1700003600, 0)})
 
 			r := c.Runner
 			r.calls = &stubCalls{}

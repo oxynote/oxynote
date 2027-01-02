@@ -52,6 +52,8 @@ export interface GenericQueryResult {
 		metrics: [number, number | null][]
 	}[]
 	queryErrorMessage?: string // only set when status is QueryError (local-only)
+	// seconds between the points of a range query. SQL results have none.
+	step?: number
 }
 
 export interface GenericMultipleQueriesResult {

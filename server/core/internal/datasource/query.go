@@ -48,7 +48,12 @@ func Query(
 			return noData(), nil
 		}
 
-		return res.Transform(ct), nil
+		qr := res.Transform(ct)
+		// the clients run the query at the step of the aligned range, so the
+		// step is worked out here the same way.
+		qr.Step = int64(tr.Normalize().QueryStep().Seconds())
+
+		return qr, nil
 	case TypePostgreSQL, TypeSupabase:
 		client, err := r.PostgreSQL(ctx)
 		if err != nil {
