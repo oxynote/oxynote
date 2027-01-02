@@ -779,8 +779,33 @@ describe("highlightParts", () => {
 			expected: [
 				{ text: "ab", match: true },
 				{ text: "X", match: false },
-				{ text: "ab", match: true },
-				{ text: "ab", match: true },
+				{ text: "abab", match: true },
+			],
+		},
+		{
+			name: "marks overlapping matches",
+			input: { text: "aaa", terms: ["aa"] },
+			expected: [{ text: "aaa", match: true }],
+		},
+		{
+			name: "matches lowercase Greek terms with final sigma",
+			input: { text: "ΟΔΟΣ", terms: ["οδος"] },
+			expected: [{ text: "ΟΔΟΣ", match: true }],
+		},
+		{
+			name: "matches uppercase Greek terms with final sigma",
+			input: { text: "ΟΔΟΣ", terms: ["ΟΔΟΣ"] },
+			expected: [{ text: "ΟΔΟΣ", match: true }],
+		},
+		{
+			name: "keeps the text when case conversion spans overlap",
+			input: { text: "İ i \u0307", terms: ["i", "\u0307"] },
+			expected: [
+				{ text: "İ", match: true },
+				{ text: " ", match: false },
+				{ text: "i", match: true },
+				{ text: " ", match: false },
+				{ text: "\u0307", match: true },
 			],
 		},
 		{
@@ -802,7 +827,10 @@ describe("highlightParts", () => {
 			],
 		},
 	])("$name", ({ input, expected }, { expect }) => {
-		expect(highlightParts(input.text, input.terms)).toEqual(expected)
+		const parts = highlightParts(input.text, input.terms)
+
+		expect(parts).toEqual(expected)
+		expect(parts.map(({ text }) => text).join("")).toBe(input.text)
 	})
 })
 

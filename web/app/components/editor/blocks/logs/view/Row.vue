@@ -36,16 +36,29 @@ const terms = computed(() => props.dialect.searchTerms(props.search))
 const searching = computed(() => terms.value.length > 0)
 // the search runs on the line only. So only the message and the fields
 // taken from the line can match. While a search is on, the other parts
-// fade and a tooltip says why.
+// fade and a tooltip says why. VictoriaLogs searches every stored field's
+// value, so there the fields and labels are searched too (values only,
+// never keys).
 const groups = computed(() =>
 	[
 		{
 			kind: "fields" as const,
 			pairs: summary.value.extracted,
 			searched: true,
+			searchKeys: true,
 		},
-		{ kind: "fields" as const, pairs: summary.value.fields, searched: false },
-		{ kind: "labels" as const, pairs: summary.value.labels, searched: false },
+		{
+			kind: "fields" as const,
+			pairs: summary.value.fields,
+			searched: props.dialect.indexesAllFields,
+			searchKeys: false,
+		},
+		{
+			kind: "labels" as const,
+			pairs: summary.value.labels,
+			searched: props.dialect.indexesAllFields,
+			searchKeys: false,
+		},
 	].filter((g) => g.pairs.length),
 )
 </script>
@@ -92,7 +105,7 @@ const groups = computed(() =>
 							<span class="text-muted-foreground">
 								<HighlightedText
 									:text="key"
-									:terms="group.searched ? terms : []"
+									:terms="group.searchKeys ? terms : []"
 								/>
 							</span>
 							<span class="text-muted-foreground/70">
@@ -125,6 +138,7 @@ const groups = computed(() =>
 				:log="props.log"
 				:dialect="props.dialect"
 				:line-filter-formats="props.lineFilterFormats"
+				:search="props.search"
 				@filter="(filter) => emit('filter', filter)"
 			/>
 		</ShadcnUiCollapsibleContent>

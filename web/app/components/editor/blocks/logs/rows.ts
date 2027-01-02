@@ -152,69 +152,88 @@ export function displayValue(value: string): string {
 }
 
 // highlightParts splits text around every case-insensitive occurrence of
-// any of the terms. Where two terms match at one place, the longer wins.
-export function highlightParts(text: string, terms: string[]): TextPart[] {
-	const lowered = terms.map((t) => t.trim().toLowerCase()).filter(Boolean)
-	if (!lowered.length) {
-		return [{ text: text, match: false }]
+// any of the terms. Overlapping spans in original text coordinates are merged.
+export function highlightParts(
+	text: string,
+	terms: readonly string[],
+): TextPart[] {
+	const loweredTerms = terms.map((t) => t.trim().toLowerCase()).filter(Boolean)
+	if (!loweredTerms.length) {
+		return [{ text, match: false }]
+	}
+
+	const lowerText = text.toLowerCase()
+	const originalFrom: number[] = []
+	const originalTo: number[] = []
+
+	let offset = 0
+	for (const character of text) {
+		const end = offset + character.length
+		const loweredChar = character.toLowerCase()
+		for (const loweredCharacter of loweredChar) {
+			originalFrom.push(offset)
+			originalTo.push(end)
+			if (loweredCharacter.length === 2) {
+				originalFrom.push(offset)
+				originalTo.push(end)
+			}
+		}
+		offset = end
+	}
+
+	const spans: [number, number][] = []
+	const hasAlignedMap = lowerText.length === originalFrom.length
+
+	for (const term of loweredTerms) {
+		let fromIndex = 0
+		while (fromIndex < lowerText.length) {
+			const matchIndex = lowerText.indexOf(term, fromIndex)
+			if (matchIndex === -1) {
+				break
+			}
+			const matchEnd = matchIndex + term.length
+			const from = hasAlignedMap
+				? (originalFrom[matchIndex] ?? matchIndex)
+				: matchIndex
+			const to = hasAlignedMap
+				? (originalTo[matchEnd - 1] ?? matchEnd)
+				: matchEnd
+			if (to > from && from >= 0 && to <= text.length) {
+				spans.push([from, to])
+			}
+			fromIndex = matchIndex + 1
+		}
+	}
+
+	if (!spans.length) {
+		return [{ text, match: false }]
+	}
+
+	spans.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]))
+	const merged: [number, number][] = []
+	for (const [start, end] of spans) {
+		const prev = merged.at(-1)
+		if (prev && start <= prev[1]) {
+			prev[1] = Math.max(prev[1], end)
+		} else {
+			merged.push([start, end])
+		}
 	}
 
 	const parts: TextPart[] = []
-	const lower = text.toLowerCase()
-	// each term's next match, so a term is searched again only once the
-	// text before its match is used up
-	const next = lowered.map((term) => lower.indexOf(term))
-	let start = 0
-	let match = firstMatch(lowered, next)
-
-	while (match) {
-		if (match.from > start) {
-			parts.push({ text: text.slice(start, match.from), match: false })
+	let cursor = 0
+	for (const [start, end] of merged) {
+		if (cursor < start) {
+			parts.push({ text: text.slice(cursor, start), match: false })
 		}
-
-		parts.push({ text: text.slice(match.from, match.to), match: true })
-		start = match.to
-
-		for (const [i, term] of lowered.entries()) {
-			if (next[i] !== undefined && next[i] >= 0 && next[i] < start) {
-				next[i] = lower.indexOf(term, start)
-			}
-		}
-
-		match = firstMatch(lowered, next)
+		parts.push({ text: text.slice(start, end), match: true })
+		cursor = end
 	}
-
-	if (start < text.length) {
-		parts.push({ text: text.slice(start), match: false })
+	if (cursor < text.length) {
+		parts.push({ text: text.slice(cursor), match: false })
 	}
 
 	return parts
-}
-
-// firstMatch picks the earliest of the terms' next matches, and the
-// longest term among those that match there
-function firstMatch(
-	terms: string[],
-	next: number[],
-): { from: number; to: number } | null {
-	let best: { from: number; to: number } | null = null
-
-	for (const [i, term] of terms.entries()) {
-		const from = next[i] ?? -1
-		if (from < 0) {
-			continue
-		}
-
-		if (
-			!best ||
-			from < best.from ||
-			(from === best.from && from + term.length > best.to)
-		) {
-			best = { from: from, to: from + term.length }
-		}
-	}
-
-	return best
 }
 
 // mergeQueryLogs interleaves the logs each query loaded, in the order
