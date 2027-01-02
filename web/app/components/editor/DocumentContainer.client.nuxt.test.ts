@@ -155,6 +155,20 @@ async function passWarningDelay() {
 	await vi.advanceTimersByTimeAsync(5_000)
 }
 
+function contentPane(wrapper: VueWrapper) {
+	return wrapper.get("div:has(> content-editor-stub)")
+}
+
+function activityTimelineShown(wrapper: VueWrapper): boolean {
+	return activityTimelineElem(wrapper).style.display !== "none"
+}
+
+function activityTimelineElem(wrapper: VueWrapper): HTMLElement {
+	return wrapper.get<HTMLElement>(
+		`section[aria-label="${t("editor.activity-timeline.title")}"]`,
+	).element
+}
+
 function bodyShown(wrapper: VueWrapper): boolean {
 	return wrapper.findComponent({ name: "NameEditor" }).exists()
 }
@@ -231,6 +245,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		useEditorStore().updateTargetBranchId(null)
 		useEditorStore().updatePreloadedBranchIds([])
 		useEditorStore().setReviewableDiffActive(false)
+		useEditorStore().setActivityTimelineActive(false)
 		seedAuthSession({ id: USER_ID, name: "Me" })
 		seedBranches({ branchId: BRANCH_ID, protected: false })
 		seedQueryData(["documents", "hooks", DOCUMENT_ID, BRANCH_ID], [])
@@ -262,6 +277,82 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		return { handlers, subscribe }
 	}
+
+	it("shows the activity timeline in place of the content", async ({
+		expect,
+	}) => {
+		const wrapper = await mountContainer()
+		await sync(BRANCH_ID)
+		useEditorStore().setActivityTimelineActive(true)
+		await nextTick()
+
+		expect(activityTimelineShown(wrapper)).toBe(true)
+		expect(contentPane(wrapper).classes()).toContain("invisible")
+		expect(bodyShown(wrapper)).toBe(true)
+	})
+
+	it("brings the content back when the activity timeline closes", async ({
+		expect,
+	}) => {
+		const wrapper = await mountContainer()
+		await sync(BRANCH_ID)
+		useEditorStore().setActivityTimelineActive(true)
+		await nextTick()
+		useEditorStore().setActivityTimelineActive(false)
+		await nextTick()
+
+		expect(activityTimelineShown(wrapper)).toBe(false)
+		expect(contentPane(wrapper).classes()).not.toContain("invisible")
+	})
+
+	it("keeps the activity timeline mounted while it is closed", async ({
+		expect,
+	}) => {
+		const wrapper = await mountContainer()
+		await sync(BRANCH_ID)
+		const timelineElem = activityTimelineElem(wrapper)
+		useEditorStore().setActivityTimelineActive(true)
+		await nextTick()
+		useEditorStore().setActivityTimelineActive(false)
+		await nextTick()
+
+		expect(activityTimelineElem(wrapper)).toBe(timelineElem)
+	})
+
+	it("keeps the activity timeline mounted across a switch to a synced branch", async ({
+		expect,
+	}) => {
+		seedBranches(
+			{ branchId: BRANCH_ID, protected: false },
+			{ branchId: TARGET_BRANCH_ID, protected: false },
+		)
+		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
+		const wrapper = await mountContainer()
+		await sync(BRANCH_ID)
+		await sync(TARGET_BRANCH_ID)
+		const timelineElem = activityTimelineElem(wrapper)
+		const contentElem = contentPane(wrapper).element
+		useEditorStore().updateActiveBranchId(TARGET_BRANCH_ID)
+		await nextTick()
+
+		expect(activityTimelineElem(wrapper)).toBe(timelineElem)
+		expect(contentPane(wrapper).element).not.toBe(contentElem)
+	})
+
+	it("keeps the activity timeline mounted while the new branch loads", async ({
+		expect,
+	}) => {
+		useEditorStore().setActivityTimelineActive(true)
+		const wrapper = await mountContainer()
+		await sync(BRANCH_ID)
+		const timelineElem = activityTimelineElem(wrapper)
+		useEditorStore().updateActiveBranchId(TARGET_BRANCH_ID)
+		await nextTick()
+
+		expect(activityTimelineElem(wrapper)).toBe(timelineElem)
+		expect(activityTimelineShown(wrapper)).toBe(true)
+		expect(bodyShown(wrapper)).toBe(false)
+	})
 
 	it("refetches the branch's hooks when the server says they changed", async ({
 		expect,
@@ -1458,7 +1549,14 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 function organization(role: string) {
 	return {
 		id: "org-1",
-		members: [{ id: "m1", userId: USER_ID, role: role }],
+		members: [
+			{
+				id: "m1",
+				userId: USER_ID,
+				role: role,
+				user: { id: USER_ID, name: "Me" },
+			},
+		],
 	}
 }
 

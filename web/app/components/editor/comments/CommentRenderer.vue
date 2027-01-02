@@ -358,7 +358,11 @@ onKeyStroke("Escape", (event) => {
 })
 
 watch(
-	[() => editorStore.reviewableDiffActive, () => editorStore.activeBranchId],
+	[
+		() => editorStore.reviewableDiffActive,
+		() => editorStore.activityTimelineActive,
+		() => editorStore.activeBranchId,
+	],
 	() => {
 		closePopover(true)
 	},

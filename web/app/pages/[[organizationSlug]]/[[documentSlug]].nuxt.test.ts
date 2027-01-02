@@ -521,6 +521,157 @@ describe("<document-editor>", { concurrent: false }, () => {
 			])
 		})
 
+		it.for([
+			{ name: "an activity timeline url", view: "activity", active: true },
+			{ name: "a plain url", active: false },
+		])(
+			"sets the activity timeline to $active for $name",
+			async ({ view, active }, { expect }) => {
+				seedWorkspace({ branches: twoBranches() })
+				arrangeRoute({ query: view ? { view: view } : {} })
+				await mountPage()
+
+				expect(useEditorStore().activityTimelineActive).toBe(active)
+				expect(pageReplaces()).toEqual([])
+			},
+		)
+
+		it.for([
+			{ name: "an unknown view", view: "gone", hash: "" },
+			{
+				name: "the activity timeline next to a linked block",
+				view: "activity",
+				hash: "#block-1",
+			},
+		])(
+			"opens the editor and drops $name from the url",
+			async ({ view, hash }, { expect }) => {
+				seedWorkspace({ branches: twoBranches() })
+				arrangeRoute({ query: { view: view }, hash: hash })
+				await mountPage()
+
+				expect(useEditorStore().activityTimelineActive).toBe(false)
+				expect(pageReplaces()).toEqual([
+					{ path: `/Acme/Intro-${DOC_ID}`, query: {}, hash: hash },
+				])
+			},
+		)
+
+		it("closes the activity timeline when a changed url no longer names it", async ({
+			expect,
+		}) => {
+			seedWorkspace()
+			const route = arrangeRoute({ query: { view: "activity" } })
+			await mountPage()
+			route.query = {}
+			await nextTick()
+
+			expect(useEditorStore().activityTimelineActive).toBe(false)
+			expect(pageReplaces()).toEqual([])
+		})
+
+		it("follows the url from one document's activity timeline to another's", async ({
+			expect,
+		}) => {
+			seedWorkspace({
+				tree: [
+					treeElement(DOC_ID, "Intro"),
+					treeElement(OTHER_DOC_ID, "Guide"),
+				],
+			})
+			const route = arrangeRoute({ query: { view: "activity" } })
+			await mountPage()
+			route.params.documentSlug = `Guide-${OTHER_DOC_ID}`
+			await nextTick()
+
+			expect(useEditorStore().activeDocumentId).toBe(OTHER_DOC_ID)
+			expect(useEditorStore().activityTimelineActive).toBe(true)
+			expect(pageReplaces()).toEqual([])
+		})
+
+		it("opens another document's activity timeline from a document's content", async ({
+			expect,
+		}) => {
+			seedWorkspace({
+				tree: [
+					treeElement(DOC_ID, "Intro"),
+					treeElement(OTHER_DOC_ID, "Guide"),
+				],
+			})
+			const route = arrangeRoute()
+			await mountPage()
+
+			route.query = { view: "activity" }
+			route.params.documentSlug = `Guide-${OTHER_DOC_ID}`
+			await nextTick()
+
+			expect(useEditorStore().activeDocumentId).toBe(OTHER_DOC_ID)
+			expect(useEditorStore().activityTimelineActive).toBe(true)
+			expect(pageReplaces()).toEqual([])
+		})
+
+		it("names the opened activity timeline in the url and keeps the rest", async ({
+			expect,
+		}) => {
+			seedWorkspace({ branches: twoBranches() })
+			arrangeRoute({ query: { branch: DRAFT_BRANCH_ID, tab: "1" } })
+			await mountPage()
+			useEditorStore().setActivityTimelineActive(true)
+			await nextTick()
+
+			expect(pageReplaces()).toEqual([
+				{
+					path: `/Acme/Intro-${DOC_ID}`,
+					query: { branch: DRAFT_BRANCH_ID, tab: "1", view: "activity" },
+					hash: "",
+				},
+			])
+		})
+
+		it("keeps the activity timeline in the url when the branch is switched", async ({
+			expect,
+		}) => {
+			seedWorkspace({ branches: twoBranches() })
+			arrangeRoute({ query: { view: "activity" } })
+			await mountPage()
+			useEditorStore().updateActiveBranchId(DRAFT_BRANCH_ID)
+			await nextTick()
+
+			expect(pageReplaces()).toEqual([
+				{
+					path: `/Acme/Intro-${DOC_ID}`,
+					query: { branch: DRAFT_BRANCH_ID, view: "activity" },
+					hash: "",
+				},
+			])
+		})
+
+		it("takes the closed activity timeline out of the url", async ({
+			expect,
+		}) => {
+			seedWorkspace()
+			arrangeRoute({ query: { view: "activity" } })
+			await mountPage()
+			useEditorStore().setActivityTimelineActive(false)
+			await nextTick()
+
+			expect(pageReplaces()).toEqual([
+				{ path: `/Acme/Intro-${DOC_ID}`, query: {}, hash: "" },
+			])
+		})
+
+		it("leaves the url alone when signing out resets the store", async ({
+			expect,
+		}) => {
+			seedWorkspace()
+			arrangeRoute({ query: { view: "activity" } })
+			await mountPage()
+			useEditorStore().reset()
+			await nextTick()
+
+			expect(pageReplaces()).toEqual([])
+		})
+
 		it("opens no branch when the document has no default one", async ({
 			expect,
 		}) => {
@@ -1078,6 +1229,36 @@ describe("<document-editor>", { concurrent: false }, () => {
 
 				expect(pageReplaces()).toEqual([
 					{ path: `/Acme/Guide-${DOC_ID}`, query: {}, hash: "#block-2" },
+				])
+			})
+
+			it("goes back to the editor when a link names a block", async ({
+				expect,
+			}) => {
+				seedWorkspace()
+				const route = arrangeRoute()
+				await mountPage()
+				useEditorStore().setActivityTimelineActive(true)
+				route.hash = "#block-2"
+
+				expect(useEditorStore().activityTimelineActive).toBe(false)
+			})
+
+			it("drops the linked block when the activity timeline opens", async ({
+				expect,
+			}) => {
+				seedWorkspace()
+				arrangeRoute({ hash: "#block-1" })
+				await mountPage()
+				useEditorStore().setActivityTimelineActive(true)
+				await nextTick()
+
+				expect(pageReplaces()).toEqual([
+					{
+						path: `/Acme/Intro-${DOC_ID}`,
+						query: { view: "activity" },
+						hash: "",
+					},
 				])
 			})
 

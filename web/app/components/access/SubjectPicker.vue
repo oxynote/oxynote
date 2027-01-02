@@ -141,7 +141,7 @@ function selectSubject(event: Event, subject: ListedSubject) {
 						v-for="subject in group.subjects"
 						:key="subject.id"
 						:disabled="subject.empty"
-						@select="(event: Event) => event.preventDefault()"
+						@select.prevent
 						@click="emit('select', subject)"
 					>
 						<AccessSubjectAvatar :subject="subject" />

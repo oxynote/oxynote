@@ -9,11 +9,11 @@ import {
 	openBlockMenu,
 	openDocumentActions,
 	openSlashMenu,
-	readModeToggle,
 	sidebarDocument,
 	sidebarDocumentRow,
 	titleEditor,
 	waitForEditor,
+	toggleReadMode,
 } from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import { visit } from "../helpers/page"
@@ -68,41 +68,35 @@ test.describe("editor", () => {
 		await signUpWithWorkspace(page, request)
 		await createDocument(page)
 
-		await readModeToggle(page).click()
+		await toggleReadMode(page)
 
 		await expect(contentEditor(page)).toHaveAttribute(
 			"contenteditable",
 			"false",
 		)
 		await expect(titleEditor(page)).toHaveAttribute("contenteditable", "false")
-		await expect(readModeToggle(page)).toHaveAccessibleName(
-			t("editor.navbar.toggle-read-mode"),
-		)
 	})
 
 	test("switches the page back to edit mode", async ({ page, request }) => {
 		await signUpWithWorkspace(page, request)
 		await createDocument(page)
-		await readModeToggle(page).click()
+		await toggleReadMode(page)
 		await expect(contentEditor(page)).toHaveAttribute(
 			"contenteditable",
 			"false",
 		)
 
-		await readModeToggle(page).click()
+		await toggleReadMode(page)
 
 		await expect(contentEditor(page)).toHaveAttribute("contenteditable", "true")
 		await expect(titleEditor(page)).toHaveAttribute("contenteditable", "true")
-		await expect(readModeToggle(page)).toHaveAccessibleName(
-			t("editor.navbar.toggle-edit-mode"),
-		)
 	})
 
 	test("keeps read mode across a reload", async ({ page, request }) => {
 		await signUpWithWorkspace(page, request)
 		await createDocument(page)
 		const url = page.url()
-		await readModeToggle(page).click()
+		await toggleReadMode(page)
 		await expect(contentEditor(page)).toHaveAttribute(
 			"contenteditable",
 			"false",
@@ -115,6 +109,53 @@ test.describe("editor", () => {
 			"contenteditable",
 			"false",
 		)
+	})
+
+	test("shows the activity timeline in place of the content and goes back", async ({
+		page,
+		request,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		const toggle = page.getByRole("button", {
+			name: t("editor.navbar.toggle-activity-timeline"),
+		})
+		const activityTimeline = page.getByRole("region", {
+			name: t("editor.activity-timeline.title"),
+			exact: true,
+		})
+
+		await toggle.click()
+		await expect(activityTimeline).toBeVisible()
+		await expect(contentEditor(page)).toBeHidden()
+		await expect(titleEditor(page)).toBeVisible()
+
+		await toggle.click()
+		await expect(activityTimeline).toBeHidden()
+		await expect(contentEditor(page)).toBeVisible()
+	})
+
+	test("opens the activity timeline from a copied url", async ({
+		page,
+		request,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		const activityTimeline = page.getByRole("region", {
+			name: t("editor.activity-timeline.title"),
+			exact: true,
+		})
+		await page
+			.getByRole("button", {
+				name: t("editor.navbar.toggle-activity-timeline"),
+			})
+			.click()
+		await expect(page).toHaveURL(/[?&]view=activity/)
+
+		await visit(page, page.url())
+
+		await expect(activityTimeline).toBeVisible()
+		await expect(contentEditor(page)).toBeHidden()
 	})
 
 	test("keeps content across a reload", async ({ page, request }) => {

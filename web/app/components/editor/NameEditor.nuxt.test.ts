@@ -206,6 +206,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		useEditorStore().setBranchReviewableActionsActive(false)
 		useEditorStore().setReviewableDiffActive(false)
+		useEditorStore().setActivityTimelineActive(false)
 		seedAuthSession({ id: ME, name: "Me" })
 		seedAuthOrganization({ members: [] })
 		seedQueryData(["documents", DOCUMENT_ID, "branches"], [{ id: BRANCH_ID }])
@@ -454,6 +455,34 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 	})
 
+	it.for([
+		{ key: "Enter", timelineOpen: false, prevented: true, focuses: 1 },
+		{ key: "Tab", timelineOpen: false, prevented: true, focuses: 1 },
+		{ key: "Enter", timelineOpen: true, prevented: true, focuses: 0 },
+		{ key: "Tab", timelineOpen: true, prevented: false, focuses: 0 },
+	])(
+		"handles $key in the title with the activity timeline open: $timelineOpen",
+		async ({ key, timelineOpen, prevented, focuses }, { expect }) => {
+			useEditorStore().setActivityTimelineActive(timelineOpen)
+			const run = vi.fn()
+			const wrapper = await mountEditor({
+				contentEditor: { chain: () => ({ focus: () => ({ run }) }) },
+			})
+			await vi.waitFor(() => {
+				expect(emittedFrom(wrapper, "editor-ready")).toHaveLength(1)
+			}, WAIT_FOR_OPTIONS)
+			const event = new KeyboardEvent("keydown", {
+				key: key,
+				bubbles: true,
+				cancelable: true,
+			})
+			wrapper.get(".ProseMirror").element.dispatchEvent(event)
+
+			expect(event.defaultPrevented).toBe(prevented)
+			expect(run).toHaveBeenCalledTimes(focuses)
+		},
+	)
+
 	it("shows the title diff instead of the editor while a diff is on", async ({
 		expect,
 	}) => {
@@ -595,6 +624,21 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const panel = highlightPanels()[0] as HTMLElement | undefined
 		expect(panel?.style.height).toBe("910px")
 		expect(panel?.style.width).toBe("10px")
+	})
+
+	it("marks only the title while the activity timeline covers the content", async ({
+		expect,
+	}) => {
+		const content = document.createElement("div")
+		const measureContent = vi.spyOn(content, "getBoundingClientRect")
+		useEditorStore().setActivityTimelineActive(true)
+		const wrapper = await mountEditor({
+			contentEditor: { view: { dom: content } },
+		})
+		await hookHandle(wrapper).trigger("mouseenter")
+
+		expect(highlightPanels()).toHaveLength(1)
+		expect(measureContent).not.toHaveBeenCalled()
 	})
 
 	it("clears the mark when the pointer leaves the hook handle", async ({
@@ -1078,6 +1122,17 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		await nextTick()
 
 		expect(useEditorStore().reviewableDiffActive).toBe(false)
+	})
+
+	it("keeps the review action and the diff switch while the activity timeline is open", async ({
+		expect,
+	}) => {
+		useEditorStore().setBranchReviewableActionsActive(true)
+		useEditorStore().setActivityTimelineActive(true)
+		const wrapper = await mountEditor({ target: makeBranch() })
+
+		expect(wrapper.find("[data-slot='button-group']").exists()).toBe(true)
+		expect(wrapper.find("[role='switch']").exists()).toBe(true)
 	})
 
 	it("shows the reviewers only when the page has more than one branch", async ({

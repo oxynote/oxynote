@@ -316,6 +316,18 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 		expect.soft(overlays()).toHaveLength(0)
 	})
 
+	it("removes the overlay when only the editor is unmounted", ({ expect }) => {
+		const { target } = setupEditorDom()
+		highlightTiptapScrollElement("", target)
+		const observer = ResizeObserverStub.instances[0]
+
+		target.closest(".ProseMirror")?.remove()
+		observer?.callback()
+
+		expect.soft(observer?.disconnect).toHaveBeenCalledTimes(1)
+		expect.soft(overlays()).toHaveLength(0)
+	})
+
 	it("falls back to looking the target up by id", ({ expect }) => {
 		const { target } = setupDom()
 		target.id = "block-1"

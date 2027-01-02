@@ -19,6 +19,7 @@ import {
 	mountUnderSidebarProvider,
 	raisedToasts,
 	refuseForRole,
+	renderedIconNames,
 	seedAuthOrganization,
 	seedCapabilities,
 	seedDocumentRole,
@@ -98,6 +99,12 @@ async function openOptionsMenu(
 	).trigger("click")
 }
 
+function activityTimelineToggle(
+	wrapper: Awaited<ReturnType<typeof mountHeader>>,
+) {
+	return findButtonByText(wrapper, t("editor.navbar.toggle-activity-timeline"))
+}
+
 function menuItemTexts() {
 	return Array.from(
 		document.body.querySelectorAll<HTMLElement>("[role^='menuitem']"),
@@ -130,6 +137,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		editorStore.activeBranchId = MAIN_BRANCH
 		editorStore.mappedDefaultBranchId = MAIN_BRANCH
 		editorStore.aiAssistantOpen = false
+		editorStore.setActivityTimelineActive(false)
 		useEditorMeta().setEditable(true)
 		seedPersistentState("editor-compact-view", true)
 		editorStore.updateMainAreaWidth(0)
@@ -251,67 +259,88 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect(wrapper.text()).not.toContain("Edited")
 	})
 
-	it("offers a read/edit toggle while the document is not reviewable", async ({
+	it("opens the activity timeline from the editor", async ({ expect }) => {
+		mainOnly()
+		const wrapper = await mountHeader()
+		await activityTimelineToggle(wrapper).trigger("click")
+
+		expect(useEditorStore().activityTimelineActive).toBe(true)
+		expect(activityTimelineToggle(wrapper).attributes("aria-pressed")).toBe(
+			"true",
+		)
+		expect(renderedIconNames(wrapper)).toContain("mingcute:history-line")
+	})
+
+	it("goes back to the editor from the activity timeline", async ({
 		expect,
 	}) => {
 		mainOnly()
+		useEditorStore().setActivityTimelineActive(true)
 		const wrapper = await mountHeader()
+		await activityTimelineToggle(wrapper).trigger("click")
 
-		expect(wrapper.text()).toContain(t("editor.navbar.toggle-edit-mode"))
+		expect(useEditorStore().activityTimelineActive).toBe(false)
+		expect(activityTimelineToggle(wrapper).attributes("aria-pressed")).toBe(
+			"false",
+		)
+		expect(renderedIconNames(wrapper)).toContain("mingcute:pencil-line")
 	})
 
-	it("switches from edit mode to read mode", async ({ expect }) => {
+	it("offers the activity timeline to a viewer of a protected branch", async ({
+		expect,
+	}) => {
+		mainOnly()
+		seedDocumentRole(DOC_ID, "viewer")
+		useEditorStore().setActiveBranchProtected(true)
+		const wrapper = await mountHeader()
+
+		expect(activityTimelineToggle(wrapper).exists()).toBe(true)
+	})
+
+	it("switches from edit mode to read mode in the first row of the options menu", async ({
+		expect,
+	}) => {
+		useEditorStore().updateMainAreaWidth(1400)
 		mainOnly()
 		const wrapper = await mountHeader()
-		await findButtonByText(
-			wrapper,
-			t("editor.navbar.toggle-edit-mode"),
-		).trigger("click")
+		await openOptionsMenu(wrapper)
+		const firstRow = at(menuItemTexts(), 0)
 
-		expect(wrapper.text()).toContain(t("editor.navbar.toggle-read-mode"))
+		menuItem(t("editor.navbar.document-options.mode.read-title")).click()
+		await nextTick()
+
+		expect(firstRow).toBe(t("editor.navbar.document-options.mode.read-title"))
+		expect(useEditorMeta().isEditable.value).toBe(false)
 	})
 
-	it("switches from read mode back to edit mode", async ({ expect }) => {
+	it("switches from read mode back to edit mode from the options menu", async ({
+		expect,
+	}) => {
 		mainOnly()
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountHeader()
-		await findButtonByText(
-			wrapper,
-			t("editor.navbar.toggle-read-mode"),
-		).trigger("click")
+		await openOptionsMenu(wrapper)
 
-		expect(wrapper.text()).toContain(t("editor.navbar.toggle-edit-mode"))
+		menuItem(t("editor.navbar.document-options.mode.edit-title")).click()
+		await nextTick()
+
+		expect(useEditorMeta().isEditable.value).toBe(true)
 	})
 
-	it("keeps the read/edit toggle once the document is reviewable", async ({
-		expect,
-	}) => {
-		mainAndDraft()
-		const wrapper = await mountHeader()
-
-		expect(wrapper.text()).toContain(t("editor.navbar.toggle-edit-mode"))
-	})
-
-	it("offers no read/edit toggle while the branch is protected", async ({
+	it("offers no read mode while the branch is protected", async ({
 		expect,
 	}) => {
 		mainOnly()
 		useEditorStore().setActiveBranchProtected(true)
 		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
 
-		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-edit-mode"))
-		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-read-mode"))
-	})
-
-	it("offers a viewer of the document no read/edit toggle", async ({
-		expect,
-	}) => {
-		mainOnly()
-		seedDocumentRole(DOC_ID, "viewer")
-		const wrapper = await mountHeader()
-
-		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-edit-mode"))
-		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-read-mode"))
+		expect(menuItemTexts()).not.toContain(
+			t("editor.navbar.document-options.mode.read-title"),
+		)
+		expect(menuItemTexts()).not.toContain(
+			t("editor.navbar.document-options.mode.edit-title"),
+		)
 	})
 
 	it("offers a version picker once the document is reviewable", async ({
@@ -424,7 +453,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 	})
 
-	it("offers the full view first once the main area is wider than the compact column", async ({
+	it("offers the full view once the main area is wider than the compact column", async ({
 		expect,
 	}) => {
 		useEditorStore().updateMainAreaWidth(1400)
@@ -432,7 +461,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
 
-		expect(at(menuItemTexts(), 0)).toBe(
+		expect(menuItemTexts()).toContain(
 			t("editor.navbar.document-options.view.full-title"),
 		)
 	})
@@ -458,7 +487,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
 
-		expect(at(menuItemTexts(), 0)).toBe(
+		expect(menuItemTexts()).toContain(
 			t("editor.navbar.document-options.view.compact-title"),
 		)
 	})

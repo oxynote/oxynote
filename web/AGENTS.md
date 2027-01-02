@@ -97,8 +97,8 @@ skips it.
 - **Editor**: [app/components/editor/](app/components/editor/), TipTap +
   Yjs/Hocuspocus (`NUXT_PUBLIC_AUTH_REALTIME_API_BASE_WS_URL`). `blocks/`
   (custom nodes; `upload-handler.ts` routes dropped files), `comments/`,
-  `diff/`, `drag-handle/`, `slash/`, `link/`, `ai/`, `hooks/`. Editor-wide
-  state is [app/stores/editor.ts](app/stores/editor.ts).
+  `diff/`, `drag-handle/`, `slash/`, `link/`, `ai/`, `hooks/`,
+  `activity-timeline/`. Editor-wide state is [app/stores/editor.ts](app/stores/editor.ts).
 - **Diff view**: adding or changing a block or node includes its branch
   diff. Expose `diffStatus` on its node view and style it as added, removed
   and modified. A block changed through its attributes renders
@@ -118,7 +118,8 @@ skips it.
   default branch. The page rewrites the address bar to name the active
   branch, so a link built from the route already carries it; a link built
   elsewhere adds the param itself. The default branch is named only when
-  the link that opened it did.
+  the link that opened it did. `?view=activity` opens the activity timeline
+  and follows it the same way.
 - **Page load**: the content container mounts its editors hidden as soon
   as the branch syncs and reports `initial-load-complete` only once every
   asynchronously rendered block has settled (`settledBlockRenders` in the

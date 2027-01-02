@@ -147,6 +147,8 @@ export default withNuxt([
 					// never reported unused.
 					ignores: [
 						// dynamically built keys: t(`ns.${x}`)
+						"/^editor\\.activity-timeline\\.filters\\.(type|thread|origin)\\.options\\./",
+						"/^editor\\.activity-timeline\\.filters\\.date\\.(from|to)$/",
 						"/^editor\\.hooks\\.[a-z-]+\\.(new|fresh|triggered)-notice$/",
 						"/^editor\\.hooks\\.scheduled-reminder\\.(duration|when|remind-again)-options\\./",
 						"/^editor\\.metrics\\.config\\.modal-title-diff-/",

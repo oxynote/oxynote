@@ -14,6 +14,7 @@ import { showRequestErrorToast, showToastMessage } from "~/components/toast"
 import type { Editor } from "@tiptap/core"
 
 const DOC_CREATION_MIN_SPINNER_TIME_MS = 500
+const ACTIVITY_TIMELINE_VIEW = "activity" // ?view= of an open activity timeline
 
 definePageMeta({
 	name: "document-editor",
@@ -249,6 +250,7 @@ watchImmediate(
 	() => activeDocMetadata.value?.id,
 	(newV) => {
 		editorStore.updateActiveDocumentId(newV ?? null)
+		applyUrlView()
 		pageReady.value = false
 
 		if (import.meta.dev) {
@@ -257,6 +259,8 @@ watchImmediate(
 		}
 	},
 )
+
+watch(() => pageRoute.query.view, applyUrlView)
 
 watchImmediate(
 	[
@@ -331,7 +335,7 @@ watchImmediate(
 		// a query naming no branch of the document is rewritten here. The
 		// watcher below only runs when the branch changes
 		if (!branch || branch.branchId === editorStore.activeBranchId) {
-			syncBranchQuery()
+			syncDocumentQuery()
 			return
 		}
 
@@ -410,7 +414,16 @@ watchImmediate(
 watchImmediate(
 	() => editorStore.activeBranchId,
 	(_branchId, oldBranchId) => {
-		syncBranchQuery(!!oldBranchId)
+		syncDocumentQuery(!!oldBranchId)
+	},
+)
+
+// the address bar also names the open activity timeline. Opening it drops
+// the linked block, which belongs to the content
+watch(
+	() => editorStore.activityTimelineActive,
+	(active) => {
+		syncDocumentQuery(active)
 	},
 )
 
@@ -421,6 +434,11 @@ watch(
 	() => pageRoute.hash,
 	(hash) => {
 		linkedBlockHash.value = hash
+
+		// the linked block is part of the content
+		if (hash) {
+			editorStore.setActivityTimelineActive(false)
+		}
 	},
 	{ flush: "sync" },
 )
@@ -537,41 +555,64 @@ function setVariableSidebarOpen(open: boolean) {
 	}
 }
 
-// the query of this page's url with ?branch= naming the active branch.
+// a document url opens the activity timeline when its ?view= names it. A
+// linked block is part of the content, so its url opens the editor
+function applyUrlView() {
+	editorStore.setActivityTimelineActive(
+		pageRoute.query.view === ACTIVITY_TIMELINE_VIEW && !pageRoute.hash,
+	)
+}
+
+// the query of this page's url, naming the active branch and view.
 // The default branch is left unnamed, unless the url already names it.
 // Every replace of the url must take
 // its query from here. A replace with the route's old query would cancel
-// one that syncBranchQuery started in the same tick
-function branchQuery() {
+// one that was started in the same tick
+function documentQuery() {
 	const activeBranch = fetchBranches.state.value.data?.find(
 		(b) => b.branchId === editorStore.activeBranchId,
 	)
-	if (!activeBranch || pageRoute.query.branch === activeBranch.branchId) {
-		return pageRoute.query
+	let branch = pageRoute.query.branch
+	if (activeBranch && branch !== activeBranch.branchId) {
+		branch = activeBranch.default ? undefined : activeBranch.branchId
 	}
 
 	return {
 		...pageRoute.query,
-		branch: activeBranch.default ? undefined : activeBranch.branchId,
+		branch: branch,
+		view: editorStore.activityTimelineActive
+			? ACTIVITY_TIMELINE_VIEW
+			: undefined,
 	}
 }
 
-function syncBranchQuery(dropLinkedBlock = false) {
-	const query = branchQuery()
-	if (query.branch === pageRoute.query.branch) {
+function replaceDocumentUrl() {
+	void pageRouter.replace({
+		path: pageRoute.path,
+		query: documentQuery(),
+		hash: linkedBlockHash.value,
+	})
+}
+
+function syncDocumentQuery(shouldDropLinkedBlock = false) {
+	// signing out resets the store. A replace would cancel the redirect
+	if (!editorStore.activeDocumentId) {
 		return
 	}
 
-	if (dropLinkedBlock) {
-		linkedBlockHash.value = ""
-		clearTiptapScrollElementHighlightOverlays()
+	const query = documentQuery()
+	if (
+		query.branch === pageRoute.query.branch &&
+		query.view === pageRoute.query.view
+	) {
+		return
 	}
 
-	void pageRouter.replace({
-		path: pageRoute.path,
-		query: query,
-		hash: linkedBlockHash.value,
-	})
+	if (shouldDropLinkedBlock) {
+		dropLinkedBlock()
+	}
+
+	replaceDocumentUrl()
 }
 
 function applyDocumentNameChange(name: string) {
@@ -600,7 +641,7 @@ function applyDocumentNameChange(name: string) {
 			name,
 			activeDocMetadata.value.id,
 		)}`,
-		query: branchQuery(),
+		query: documentQuery(),
 		hash: linkedBlockHash.value,
 	})
 }
@@ -615,7 +656,7 @@ function refreshOrganizationRouteSlug() {
 			activeDocMetadata.value.name,
 			activeDocMetadata.value.id,
 		)}`,
-		query: branchQuery(),
+		query: documentQuery(),
 		hash: linkedBlockHash.value,
 	})
 }
@@ -799,18 +840,18 @@ function handleBranchMerge() {
 	editorStore.updateTargetBranchId(null)
 }
 
+function dropLinkedBlock() {
+	clearTiptapScrollElementHighlightOverlays()
+	linkedBlockHash.value = ""
+}
+
 function clearLinkedBlock() {
 	if (!linkedBlockHash.value) {
 		return
 	}
 
-	clearTiptapScrollElementHighlightOverlays()
-	linkedBlockHash.value = ""
-	void pageRouter.replace({
-		path: pageRoute.path,
-		query: branchQuery(),
-		hash: "",
-	})
+	dropLinkedBlock()
+	replaceDocumentUrl()
 }
 </script>
 <template>

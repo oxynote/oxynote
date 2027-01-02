@@ -328,6 +328,34 @@ describe("useEditorStore", () => {
 		})
 	})
 
+	describe("setActivityTimelineActive", () => {
+		it("keeps the diff on when the activity timeline opens", ({ expect }) => {
+			const store = makeStore()
+			store.setReviewableDiffActive(true)
+			store.setActivityTimelineActive(true)
+
+			expect(store.activityTimelineActive).toBe(true)
+			expect(store.reviewableDiffActive).toBe(true)
+		})
+
+		it("closes when another document opens", ({ expect }) => {
+			const store = makeStore()
+			store.updateActiveDocumentId("doc-1")
+			store.setActivityTimelineActive(true)
+			store.updateActiveDocumentId("doc-2")
+
+			expect(store.activityTimelineActive).toBe(false)
+		})
+
+		it("stays open when the branch changes", ({ expect }) => {
+			const store = makeStore()
+			store.setActivityTimelineActive(true)
+			store.updateActiveBranchId("branch-2")
+
+			expect(store.activityTimelineActive).toBe(true)
+		})
+	})
+
 	describe("setMetricBlockConfig", () => {
 		it("stores the config under the active document and branch", ({
 			expect,

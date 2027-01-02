@@ -45,17 +45,17 @@ const isReviewable = computed(() => {
 	const branches = fetchBranches.state.value.data
 	return !!branches && branches.filter((b) => isXid(b.branchId)).length > 1
 })
-const modeTooltip = computed(() => {
-	if (isEditable.value) {
+const activityTimelineTooltip = computed(() => {
+	if (editorStore.activityTimelineActive) {
 		return [
-			t("editor.navbar.mode-tooltip.edit-line-1"),
-			t("editor.navbar.mode-tooltip.edit-line-2"),
+			t("editor.navbar.activity-timeline-tooltip.activity-timeline-line-1"),
+			t("editor.navbar.activity-timeline-tooltip.activity-timeline-line-2"),
 		]
 	}
 
 	return [
-		t("editor.navbar.mode-tooltip.read-line-1"),
-		t("editor.navbar.mode-tooltip.read-line-2"),
+		t("editor.navbar.activity-timeline-tooltip.editor-line-1"),
+		t("editor.navbar.activity-timeline-tooltip.editor-line-2"),
 	]
 })
 const activeBranchMode = computed(() => {
@@ -333,10 +333,7 @@ function activateBranch(branch: "default" | "draft") {
 								</ShadcnUiDropdownMenuItem>
 							</ShadcnUiDropdownMenuContent>
 						</ShadcnUiDropdownMenu>
-						<ShadcnUiTooltip
-							v-if="canEditContent && !isBranchProtected"
-							:delay-duration="600"
-						>
+						<ShadcnUiTooltip :delay-duration="600">
 							<ShadcnUiTooltipTrigger as-child>
 								<ShadcnUiButton
 									variant="ghost"
@@ -346,26 +343,29 @@ function activateBranch(branch: "default" | "draft") {
 											'h-7 w-7 cursor-pointer hover:bg-accent/50 active:bg-accent',
 										)
 									"
-									@click="toggleIsEditable"
+									:aria-pressed="editorStore.activityTimelineActive"
+									@click="
+										editorStore.setActivityTimelineActive(
+											!editorStore.activityTimelineActive,
+										)
+									"
 								>
 									<Icon
 										:name="
-											!isEditable ? 'lucide:book-open' : 'lucide:pencil-line'
+											editorStore.activityTimelineActive
+												? 'mingcute:history-line'
+												: 'mingcute:pencil-line'
 										"
 									/>
 									<span class="sr-only">
-										{{
-											!isEditable
-												? $t("editor.navbar.toggle-read-mode")
-												: $t("editor.navbar.toggle-edit-mode")
-										}}
+										{{ $t("editor.navbar.toggle-activity-timeline") }}
 									</span>
 								</ShadcnUiButton>
 							</ShadcnUiTooltipTrigger>
 							<ShadcnUiTooltipContent side="bottom" align="end">
 								<div class="flex max-w-48 flex-col gap-2">
 									<div
-										v-for="line in modeTooltip"
+										v-for="line in activityTimelineTooltip"
 										:key="line"
 										class="break-normal whitespace-normal"
 									>
@@ -397,6 +397,23 @@ function activateBranch(branch: "default" | "draft") {
 								loop
 								@close-auto-focus="openAccessAfterMenu"
 							>
+								<ShadcnUiDropdownMenuItem
+									v-if="canEditContent && !isBranchProtected"
+									@click="toggleIsEditable"
+								>
+									<Icon
+										:name="
+											isEditable ? 'lucide:book-open' : 'lucide:pencil-line'
+										"
+									/>
+									<span>
+										{{
+											isEditable
+												? $t("editor.navbar.document-options.mode.read-title")
+												: $t("editor.navbar.document-options.mode.edit-title")
+										}}
+									</span>
+								</ShadcnUiDropdownMenuItem>
 								<ShadcnUiDropdownMenuItem
 									v-if="editorStore.compactViewAvailable"
 									@click="toggleCompactView"

@@ -236,10 +236,18 @@ const nameEditor = useTiptapEditor({
 			addKeyboardShortcuts() {
 				return {
 					Enter: () => {
-						props.contentEditor?.chain().focus("start").run()
+						if (!editorStore.activityTimelineActive) {
+							props.contentEditor?.chain().focus("start").run()
+						}
+
 						return true
 					},
 					Tab: () => {
+						// the content is hidden, so Tab moves to the next control
+						if (editorStore.activityTimelineActive) {
+							return false
+						}
+
 						props.contentEditor?.chain().focus("start").run()
 						return true
 					},
@@ -349,7 +357,9 @@ function documentRect(): HighlightOverlayRect | null {
 		return null
 	}
 
-	const content = props.contentEditor?.view.dom.getBoundingClientRect()
+	const content = editorStore.activityTimelineActive
+		? null
+		: props.contentEditor?.view.dom.getBoundingClientRect()
 	const bottom = Math.max(header.bottom, content?.bottom ?? header.bottom)
 
 	return {
